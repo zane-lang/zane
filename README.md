@@ -51,9 +51,9 @@ Unit main() {
 		console!print("close by");
 	}
 
-	i Int = Int(1);
-	i!to(Int(3)) {
-		console!print("tick");
+	loop(Int(3)) {
+		(i);
+		console!print(String(i));
 	}
 	return Unit();
 }
@@ -64,12 +64,14 @@ A few features that stand out:
 - A variable declaration puts the variable's name first and its type second:
   `x Int`, `p Point(…)`. A function declaration starts with its return type:
   `Int steps(…)`.
-- `Int`, `Bool`, `if`, `else` and the `to` loop are ordinary code from the
+- `Int`, `Bool`, `if`, `else` and `loop` are ordinary code from the
   [`core`](https://github.com/zane-lang/std/tree/main/lib/core) package, written in Zane. The
   language itself has no `if` or `while` keyword.
 - The operator in a method call shows whether the method may change its
   subject: with `:`, `p:steps()` only reads `p`; with `!`, `console!print(…)`
-  and `i!to(…)` may change `console` and `i`.
+  may change `console`.
+- A block receives a value through its binder, the statement `(i);` at the
+  block's start: `loop` passes each run its count, 1 through 3.
 - The console is an object that the program provides (`@program$console`),
   so code without access to that object cannot print.
 
