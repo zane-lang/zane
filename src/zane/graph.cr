@@ -1,4 +1,5 @@
 require "file_utils"
+require "./c_archives"
 require "./cache"
 require "./compiler"
 require "./compiler_release"
@@ -104,8 +105,10 @@ module Zane
     # Reads the graph of *workspace*, whose packages *layout* lays out.
     # *packages* is the cache. When *test*, it is the graph of a test build,
     # which the project's `test-deps` join (spec dependencies.md §13); a
-    # dependency's own `test-deps` never do.
-    def initialize(@workspace : Workspace, @layout : Layout, @packages_dir : Path = Home.packages, @test : Bool = false)
+    # dependency's own `test-deps` never do. *archives* provides the C archives
+    # that a dependency compiled here names by URL.
+    def initialize(@workspace : Workspace, @layout : Layout, @packages_dir : Path = Home.packages, @test : Bool = false,
+                   @archives : CArchives = CArchives.new)
       manifest = @workspace.manifest
       top = @test ? manifest.all_deps : manifest.deps
       top.each do |dep|
@@ -502,9 +505,11 @@ module Zane
         p.layout.libs.each { |l| args.push("--package", "#{p.id(l)}=#{l.dir}") }
       end
       ([package] + closure).each { |p| args.concat(project_imports(p, dependencies(p), remapped: false)) }
+      args.concat(@archives.flags(args, target) { compiler })
       error = IO::Memory.new
       unless compiler.run(args, error, error) == 0
-        raise UserError.new("the compiler could not build #{package.key} #{package.tag} (#{package.url}):\n#{error.to_s.strip}")
+        lines = [error.to_s.strip] + @archives.remove_changed
+        raise UserError.new("the compiler could not build #{package.key} #{package.tag} (#{package.url}):\n#{lines.join("\n")}")
       end
     end
 

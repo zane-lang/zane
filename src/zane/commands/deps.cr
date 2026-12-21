@@ -468,15 +468,26 @@ module Zane::Commands
     end
 
     # The project's `test-deps` are fetched as well, so its tests too can
-    # then be built offline.
+    # then be built offline, and so are the C archives that the project's own
+    # packages and its dependencies' name by URL.
     def run : Int32
       targets = @targets.empty? ? [Target::HOST] : @targets
       targets.each do |target|
         test_graph.objects(target, compiler, arguments: @build_arguments)
+        c_archives(target)
         count = test_graph.linked.size
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
       end
       0
+    end
+
+    # Each program and test package is listed apart, since a program may have
+    # the name of a library package, and every test package has one name.
+    private def c_archives(target : String) : Nil
+      groups = [library_flags(test_graph)]
+      layout.programs.each { |p| groups << ["--package", "#{p.name}=#{p.dir}"] }
+      layout.tests.each { |t| groups << ["--package", "#{Project::TEST_PACKAGE}=#{t.dir}"] }
+      groups.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
     end
   end
 

@@ -1,6 +1,7 @@
 require "file_utils"
 require "json"
 require "option_parser"
+require "../c_archives"
 require "../compiler"
 require "../warnings"
 require "../errors"
@@ -32,6 +33,7 @@ module Zane::Commands
     @graph : Graph? = nil
     @test_graph : Graph? = nil
     @diagnostics : Warnings? = nil
+    @archives = CArchives.new
     @build_arguments = [] of String
 
     # *dir* is where the command runs from, and *toolchains* where compilers
@@ -94,13 +96,13 @@ module Zane::Commands
 
     # The packages the project depends on, their sources fetched.
     private def graph : Graph
-      @graph ||= Graph.new(workspace, layout).tap { |g| Commands.report(g, @error) }
+      @graph ||= Graph.new(workspace, layout, archives: @archives).tap { |g| Commands.report(g, @error) }
     end
 
     # The packages a test build depends on: the project's `deps` and
     # `test-deps` together (spec dependencies.md §13).
     private def test_graph : Graph
-      @test_graph ||= Graph.new(workspace, layout, test: true).tap { |g| Commands.report(g, @error) unless @graph }
+      @test_graph ||= Graph.new(workspace, layout, test: true, archives: @archives).tap { |g| Commands.report(g, @error) unless @graph }
     end
 
     private def compiler : Compiler
@@ -170,13 +172,29 @@ module Zane::Commands
       import_limited(flags, Project::TEST_PACKAGE, Project::TEST_PACKAGE)
     end
 
+    # A build's *flags* for *target*, the host when nil, with the flags for the
+    # C archives its packages name by URL, which are downloaded first when the
+    # cache lacks them (spec ffi.md §2.4). Every compiler run that reads a
+    # package's C needs them, a check included.
+    private def with_archives(flags : Array(String), target : String? = nil) : Array(String)
+      flags + @archives.flags(flags, target || Target::HOST) { compiler }
+    end
+
+    # Writes what is held of the compiler's diagnostics once a run ends with
+    # *status*. After a failed run, each C archive that had changed in the
+    # cache, which the compiler refuses, is removed and reported.
+    private def finished(status : Int32) : Nil
+      diagnostics.flush
+      @archives.remove_changed.each { |text| @error.puts "zane: note: #{text}" } unless status == 0
+    end
+
     # The builds `zane check` checks, each named as its progress line names
     # it: the library packages, each program and each test package.
     private def checked_builds : Array({String, Array(String)})
       builds = [] of {String, Array(String)}
-      builds << {"the library packages", library_build} unless layout.libs.empty?
-      layout.programs.each { |p| builds << {"bin/#{p.name}/", program_build(p)} }
-      layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t)} }
+      builds << {"the library packages", with_archives(library_build)} unless layout.libs.empty?
+      layout.programs.each { |p| builds << {"bin/#{p.name}/", with_archives(program_build(p))} }
+      layout.tests.each { |t| builds << {"test/#{t.label}/", with_archives(test_build(t))} }
       builds
     end
 
@@ -200,12 +218,13 @@ module Zane::Commands
       args = ["--build", path.to_s]
       args.push("--target", target) if target
       args << "--optimize"
+      flags = with_archives(flags, target)
       links = with_write_backs(flags, path, g, target || Target::HOST) { |places| g.link_flags(target || Target::HOST, compiler, hashes: true, write_backs: places, arguments: @build_arguments) }
       summary = "Compiled #{what}, optimized"
       summary += ", with its dependencies' code compiled from source to inline it" unless g.linked.empty?
       Progress.current.run("Compiling #{what}, optimized", summary, @output, diagnostics) do |output, error|
         compiler.run(args + flags + links, output, error)
-      end.tap { diagnostics.flush }
+      end.tap { |status| finished(status) }
     end
 
     # Builds *flags* for the host into *path* and runs it with *args*, as
@@ -217,6 +236,7 @@ module Zane::Commands
     private def build_and_run(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
       Dir.mkdir_p(path.parent)
       compiler = self.compiler
+      flags = with_archives(flags)
       links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, hashes: false, write_backs: places, arguments: @build_arguments) }
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
@@ -224,7 +244,7 @@ module Zane::Commands
         summary = "Compiled #{what}; its optimized build goes on in the background"
         status = Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
           compiler.run(["--build", path.to_s, "--tiered"] + flags + links, output, error)
-        end.tap { diagnostics.flush }
+        end.tap { |status| finished(status) }
         return status unless status == 0
         Compiler.launch(path.to_s, args, env: {"ZANE_TIER_UP" => library.to_s},
           input: Process::Redirect::Inherit, output: @output, error: @error)
@@ -234,8 +254,8 @@ module Zane::Commands
       end
     end
 
-    # Yields the file of the places the program *flags* builds writes back
-    # into, in `out/write-backs/`, named after the program at *path*, the
+    # Yields the file of the places the program *flags* builds for *target*
+    # writes back into, in `out/write-backs/`, named after the program at *path*, the
     # directory it is built into and a random part of its own, so builds
     # that overlap never read each other's, for its dependencies compiled from
     # source to be compiled for it alone (compiler docs/design/lowering.md
@@ -251,7 +271,9 @@ module Zane::Commands
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
       begin
         quiet = IO::Memory.new
-        yield(compiler.run(["--write-backs", file.to_s] + flags, quiet, quiet) == 0 ? file : nil)
+        args = ["--write-backs", file.to_s]
+        args.push("--target", target) unless target == Target::HOST
+        yield(compiler.run(args + flags, quiet, quiet) == 0 ? file : nil)
       ensure
         File.delete?(file)
       end
@@ -302,7 +324,7 @@ module Zane::Commands
       builds.each do |what, flags|
         status = Progress.current.run("Checking #{what}", "Checked #{what}", @output, diagnostics) do |output, error|
           compiler.run(["--check"] + flags, output, error)
-        end.tap { diagnostics.flush }
+        end.tap { |status| finished(status) }
         return status unless status == 0
       end
       0

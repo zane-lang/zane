@@ -39,7 +39,7 @@ module Zane::CLI
       fetch                  fetch what a build needs, so it can then run offline;
                              takes --target TRIPLE and --build-argument ARGUMENT, each repeatable
       tree [--test]          show the packages the project, or its test build, depends on
-      cache list|path|clean  show, locate or empty the package cache
+      cache list|path|clean  show, locate or empty the package cache, with its C archives
       toolchain install [version]  install the latest compiler release, or the version named
       toolchain update [version]   install it, and build the project with it from now on
       self update [version]  replace this zane with the latest release, or the version named

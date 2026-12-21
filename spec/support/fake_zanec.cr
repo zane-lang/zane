@@ -1,4 +1,6 @@
 require "json"
+require "../../src/zane/sha256"
+require "../../src/zane/target"
 
 # Stands in for `zanec` in the specs.
 # - `--rewrite STAMP INPUT OUTPUT` writes the stamp's line followed by the
@@ -23,6 +25,14 @@ require "json"
 #   - `--write-backs OUT` writes `FAKE_WRITE_BACKS` to OUT, or a file naming no
 #     place when that is unset. With `FAKE_NO_WRITE_BACKS` set, it exits with
 #     2, as a compiler that has no such flag does.
+#   - `--url-archives OUT` writes `SHA256 URL PACKAGE` for each `archive` row
+#     with a URL in a `--package` directory's `c.coda` whose pattern matches
+#     the target. With `FAKE_NO_URL_ARCHIVES` set, it prints its usage and
+#     exits with 2, as a compiler that has no such flag does.
+#   - In any other run but `--compile-commands`, the fake compiler refuses
+#     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
+#     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
+#     every run.
 # - `--lsp --zane ZANE` logs its arguments, writes `log: ` to standard error
 #   and copies standard input to standard output. With `FAKE_NO_LSP` set, it
 #   prints its usage and exits with 2, as a compiler with no language server
@@ -32,6 +42,24 @@ require "json"
 #   exits with `FAKE_PROGRAM_STATUS`. With `FAKE_PROGRAM_TIER` set, it first
 #   waits for the file `ZANE_TIER_UP` names, and writes that name to
 #   `FAKE_PROGRAM_TIER`.
+
+# The `archive` rows with a URL that apply to this run's target: each one's
+# SHA-256, URL and package.
+def url_rows : Array({String, String, String})
+  target = ARGV.index("--target").try { |i| ARGV[i + 1] } || Zane::Target::HOST
+  packages = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=', 2) }.to_a
+  packages.flat_map do |(id, dir)|
+    settings = File.join(dir, "c.coda")
+    next [] of {String, String, String} unless File.file?(settings)
+    if File.read(settings).includes?("malformed")
+      STDERR.puts "fake compiler error: #{settings} is malformed"
+      exit 1
+    end
+    File.read_lines(settings).map(&.split).select { |row| row[0]? == "archive" && row[1].starts_with?("https://") && File.match?(row[2], target) }
+      .map { |row| {row[1].split("#sha256=").last, row[1], id} }
+  end
+end
+
 if ARGV.first? == "--lsp"
   if ENV["FAKE_NO_LSP"]?
     STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
@@ -71,6 +99,23 @@ elsif ARGV.includes?("--package")
   if status != 0
     STDERR.puts "fake compiler error"
     exit status
+  end
+  if i = ARGV.index("--url-archives")
+    if ENV["FAKE_NO_URL_ARCHIVES"]?
+      STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
+      exit 2
+    end
+    File.write(ARGV[i + 1], url_rows.map { |row| "#{row.join(" ")}\n" }.join)
+    exit 0
+  end
+  unless ARGV.includes?("--compile-commands")
+    dir = ARGV.index("--archives").try { |i| ARGV[i + 1] }
+    url_rows.each do |sha256, url, id|
+      path = File.join(dir || "", sha256)
+      next if dir && File.file?(path) && Zane::SHA256.file(Path[path]) == sha256
+      STDERR.puts "fake compiler error: #{id} has no usable archive for #{url}"
+      exit 1
+    end
   end
   if i = ARGV.index("--write-backs")
     exit 2 if ENV["FAKE_NO_WRITE_BACKS"]?
