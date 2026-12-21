@@ -269,14 +269,15 @@ module Zane::Commands
       end
     end
 
+    # A program reaches the console only through a capability parameter of its
+    # entry point (spec effects.md §6.1).
     private def application_source(name : String) : String
       <<-ZANE
         package #{name};
 
         import core$;
 
-        Unit main() {
-        \tconsole Console(@program$console);
+        Unit main(console @capabilities$Console) {
         \tconsole!print("hello world");
         \treturn Unit();
         }
@@ -306,11 +307,10 @@ module Zane::Commands
         import core$;
         import #{name};
 
-        Unit?@primitives$String main() {
+        Unit?@primitives$String main(console @capabilities$Console) {
         \tif(#{name}$double(Int(21)) ~= 42) {
         \t\tabort @primitives$String("double(21) is not 42");
         \t}
-        \tconsole Console(@program$console);
         \tconsole!print("ok");
         \treturn Unit();
         }
@@ -323,9 +323,9 @@ module Zane::Commands
       <<-ZANE
         package #{name};
 
-        @primitives$Unit main() {
+        @primitives$Unit main(console @capabilities$Console) {
         \ttext @primitives$String("hello world");
-        \t@program$console!print(text);
+        \tconsole!print(text);
         \treturn @primitives$Unit();
         }
 
@@ -353,20 +353,17 @@ module Zane::Commands
         alias Unit = @primitives$Unit;
         alias String = @primitives$String;
 
-        Unit check(ok Bool) {
+        Unit?String main(console @capabilities$Console) {
+        \tok Bool = @operators$equal(#{name}$double(I64(21)), I64(42));
         \tpassed String.escaped("ok\\n");
         \tfailed String.escaped("failed\\n");
         \t@controlflow$branch(ok, {
-        \t\t@program$console!print(passed);
+        \t\tconsole!print(passed);
         \t});
         \t@controlflow$branch(@operators$not(ok), {
-        \t\t@program$console!print(failed);
+        \t\tconsole!print(failed);
+        \t\tabort String("double(21) is not 42");
         \t});
-        \treturn Unit();
-        }
-
-        Unit main() {
-        \tcheck(@operators$equal(#{name}$double(I64(21)), I64(42)));
         \treturn Unit();
         }
 

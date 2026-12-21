@@ -39,8 +39,7 @@ Point(x Int, y Int) => init{ x; y; }
 /// A method: `this` is the `Point` written before `:` or `!` in the call.
 Int steps(this Point) => this.x + this.y;
 
-Unit main() {
-	console Console(@program$console);
+Unit main(console @capabilities$Console) {
 	console!print("Hello, Zane!");
 
 	p Point(Int(3), Int(4));
@@ -72,8 +71,8 @@ A few features that stand out:
   may change `console`.
 - A block receives a value through its binder, the statement `(i);` at the
   block's start: `loop` passes each run its count, 1 through 3.
-- The console is an object that the program provides (`@program$console`),
-  so code without access to that object cannot print.
+- The console is a capability: the program hands it to `main` as a
+  parameter, and code that is not given it cannot print.
 
 ## Install
 
