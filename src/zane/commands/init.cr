@@ -353,7 +353,7 @@ module Zane::Commands
         alias Unit = @primitives$Unit;
         alias String = @primitives$String;
 
-        Unit main(console @capabilities$Console) {
+        Unit?String main(console @capabilities$Console) {
         \tok Bool = @operators$equal(#{name}$double(I64(21)), I64(42));
         \tpassed String.escaped("ok\\n");
         \tfailed String.escaped("failed\\n");
@@ -362,6 +362,7 @@ module Zane::Commands
         \t});
         \t@controlflow$branch(@operators$not(ok), {
         \t\tconsole!print(failed);
+        \t\tabort String("double(21) is not 42");
         \t});
         \treturn Unit();
         }

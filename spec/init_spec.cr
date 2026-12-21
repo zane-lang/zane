@@ -376,7 +376,8 @@ describe Zane::Commands::Init do
       library.should contain "@primitives$I64 double(n @primitives$I64) => @operators$add(n, n);"
       test = File.read(tmp / "geo" / "test" / "geometry" / "main.zn")
       test.should start_with "package test;\n\nimport geometry;\n"
-      test.should contain "Unit main(console @capabilities$Console) {"
+      test.should contain "Unit?String main(console @capabilities$Console) {"
+      test.should contain %(abort String("double(21) is not 42");)
       test.should contain "ok Bool = @operators$equal(geometry$double(I64(21)), I64(42));"
       test.should contain "@controlflow$branch(@operators$not(ok), {"
       test.should contain %(passed String.escaped("ok\\n");)
