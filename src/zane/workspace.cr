@@ -67,12 +67,12 @@ module Zane
       root / "out"
     end
 
-    # Each line of the project's sources, in every package, that imports one
-    # of *names*, in any of the import forms (spec packages.md §3.3), as a
-    # path from the root and a line number.
-    def importers(names : Array(String)) : Array({String, Int32})
-      return [] of {String, Int32} if names.empty?
-      import = /^\s*import\s+(#{names.map { |n| Regex.escape(n) }.join("|")})(?![A-Za-z0-9_])/
+    # Each line of the project's sources, in every package, that names a
+    # shelf of the dependency *key*, in an `import` of any form or an
+    # `export` line (spec packages.md §3.1, §3.3, §8.3), as a path from the
+    # root and a line number.
+    def importers(key : String) : Array({String, Int32})
+      import = /^\s*(?:import|export)\s+#{Regex.escape(key)}\s*\./
       found = [] of {String, Int32}
       {"lib", "bin", Project::TEST_PACKAGE}.each { |dir| scan(root / dir, import, found) }
       found

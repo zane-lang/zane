@@ -28,7 +28,7 @@ runs and tests programs.
 ```zane
 package hello;
 
-import core$;
+import std.core$;
 
 type Point = struct {
 	x Int;
@@ -39,7 +39,7 @@ Point(x Int, y Int) => init{ x; y; }
 /// A method: `this` is the `Point` written before `:` or `!` in the call.
 Int steps(this Point) => this.x + this.y;
 
-Unit main(console @capabilities$Console) {
+Unit main(console Console) {
 	console!print("Hello, Zane!");
 
 	p Point(Int(3), Int(4));

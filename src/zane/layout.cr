@@ -82,12 +82,13 @@ module Zane
       @libs.select(&.public?)
     end
 
-    # The library packages of the project that *lib* may import, each by the
-    # key it imports it by, its name (packages.md §4.3): a top-level package
-    # imports the other top-level packages and its own subpackages, and a
-    # subpackage its own subpackages and every top-level package but the
-    # top-level package it lies within.
-    def keys(library : Lib) : Array({String, Lib})
+    # The library packages of the project that *library* may import, each by
+    # its import path, which within one project is the package's name
+    # (packages.md §3.1, §4.3): a top-level package imports the other
+    # top-level packages and its own subpackages, and a subpackage its own
+    # subpackages and every top-level package but the top-level package it lies
+    # within.
+    def imports(library : Lib) : Array({String, Lib})
       children = @libs.select { |l| l.parent == library.path }
       tops = top_libs.reject { |l| l.path == library.top }
       (tops + children).map { |l| {l.name, l} }
@@ -95,19 +96,19 @@ module Zane
 
     # What a program package imports of its own project: every top-level
     # library package.
-    def program_keys : Array({String, Lib})
+    def program_imports : Array({String, Lib})
       top_libs.map { |l| {l.name, l} }
     end
 
     # What a test package imports of its own project: every top-level
     # library package and, for a nested one, the subpackage it tests (§7.3).
-    def test_keys(test : Test) : Array({String, Lib})
-      keys = program_keys
+    def test_imports(test : Test) : Array({String, Lib})
+      imports = program_imports
       if test.nested?
         library = lib?(test.path).not_nil!
-        keys << {library.name, library}
+        imports << {library.name, library}
       end
-      keys
+      imports
     end
 
     private def read_libs : Nil

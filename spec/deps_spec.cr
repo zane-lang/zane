@@ -64,7 +64,7 @@ private class Registry
   def publish(name : String, tag : String, deps = [] of {String, String}, program = false,
               archive : Bytes? = nil, artifacts = true, package_name = name, pattern = "v*.+.++",
               zane_version = "v0.1", target = Zane::Target::HOST, also = [] of String,
-              renames = [] of {String, String, String}, legacy_lock = false) : String
+              legacy_lock = false, renames = false) : String
     repo = @dir / name
     unless Dir.exists?(repo)
       Dir.mkdir_p(repo)
@@ -80,7 +80,7 @@ private class Registry
       Dir.mkdir_p(repo / "lib" / extra)
       File.write(repo / "lib" / extra / "#{extra}.zn", "package #{extra};\n")
     end
-    renamed = renames.empty? ? "" : "\nrenames [\n    dependency package name\n#{renames.map { |d, p, n| "    #{d} #{p} #{n}\n" }.join}]\n"
+    renamed = renames ? "\nrenames [\n    dependency package name\n    math math m\n]\n" : ""
     File.write(repo / "zane.coda", <<-CODA)
       zane-version #{zane_version}
       version-pattern #{pattern}
@@ -174,7 +174,6 @@ private def zane(args : Array(String), dir : Path, output : IO = IO::Memory.new,
            when "update"  then Zane::Commands::Update.new(rest, output, error, dir).run
            when "dev"     then Zane::Commands::Dev.new(rest, output, error, dir).run
            when "remap"   then Zane::Commands::Remap.new(true, rest, output, error, dir).run
-           when "rename"  then Zane::Commands::Rename.new(rest, output, error, dir).run
            when "unremap" then Zane::Commands::Remap.new(false, rest, output, error, dir).run
            when "tree"    then Zane::Commands::Tree.new(rest, output, error, dir).run
            when "cache"   then Zane::Commands::Cache.new(rest, output, error).run
@@ -329,7 +328,7 @@ describe Zane::Commands::Add do
       status, output, _ = zane(["add", registry.url("math")], project)
       status.should eq 0
       output.should contain "Added math v1.2"
-      output.should contain "import math"
+      output.should contain "Import its shelves with: import math.math"
 
       manifest = read_coda(project / "zane.coda")["deps"].as(Hash)
       manifest["rows"].should eq({"math" => {"version" => "v1.2", "from" => "release"}})
@@ -357,7 +356,7 @@ describe Zane::Commands::Add do
       id = registry.id("math", "v1.0")
       File.read_lines(log).last.should end_with(
         "--package app=#{project / "bin" / "app"} --package #{id}=#{math / "src" / "lib" / "math"} " \
-        "--import app:math=#{id} --link #{math / "build" / Zane::Target::HOST / "math.o"}")
+        "--import app:math.math=#{id} --link #{math / "build" / Zane::Target::HOST / "math.o"}")
       registry.fetched.size.should eq 1
       File.read_lines(log).count(&.starts_with?("--rewrite")).should eq 1
     end
@@ -546,7 +545,7 @@ describe Zane::Commands::Add do
       File.read_lines(log).last.should eq(
         "--check --root --package app=#{project / "bin" / "app"} " \
         "--package #{shapes}=#{entry("shapes", "v2.0") / "src" / "lib" / "shapes"} --package #{math}=#{entry("math", "v1.0") / "src" / "lib" / "math"} " \
-        "--import #{shapes}:math=#{math} --import app:shapes=#{shapes}")
+        "--import #{shapes}:math.math=#{math} --import app:shapes.shapes=#{shapes}")
       zane(["build"], project)[0].should eq 0
       registry.fetched.size.should eq 2
     end
@@ -568,7 +567,7 @@ describe Zane::Commands::Add do
       object = entry("math", "v1.0") / "build-from-source" / for_program / "package.o"
       File.read(object).should contain "--package #{id}="
       compiled[0].should match /^--no-root --object \S+ --optimize /
-      File.read_lines(log).last.should end_with "--import app:math=#{id} --link #{object}"
+      File.read_lines(log).last.should end_with "--import app:math.math=#{id} --link #{object}"
       registry.fetched.should be_empty
     end
   end
@@ -647,10 +646,10 @@ describe Zane::Commands::Add do
       compiled = File.read_lines(log)[-2].sub(/(--program-write-backs #{Regex.escape(places.to_s)})[0-9a-f]{16}/, "\\1*")
       compiled.should eq(
         "--no-root --object #{object} --program-write-backs #{places}* --package #{shapes}=#{local / "lib" / "shapes"} " \
-        "--package #{math}=#{entry("math", "v1.0") / "src" / "lib" / "math"} --import #{shapes}:math=#{math}")
+        "--package #{math}=#{entry("math", "v1.0") / "src" / "lib" / "math"} --import #{shapes}:math.math=#{math}")
       File.read_lines(log).last.should end_with(
         "--package #{shapes}=#{local / "lib" / "shapes"} --package #{math}=#{entry("math", "v1.0") / "src" / "lib" / "math"} " \
-        "--import #{shapes}:math=#{math} --import app:shapes=#{shapes} " \
+        "--import #{shapes}:math.math=#{math} --import app:shapes.shapes=#{shapes} " \
         "--link #{entry("math", "v1.0") / "build" / Zane::Target::HOST / "math.o"} --link #{object}")
       Dir.exists?(entry("shapes", "v2.0")).should be_false
     end
@@ -666,10 +665,10 @@ describe Zane::Commands::Add do
     end
   end
 
-  it "refuses a project with no public library package, and builds no library without objects for the target" do
+  it "refuses a project with no public shelf, and builds no library without objects for the target" do
     with_registry do |registry, project|
       registry.publish("tool", "v1.0", program: true)
-      expect_raises(Zane::UserError, "has no public library package") { zane(["add", registry.url("tool")], project) }
+      expect_raises(Zane::UserError, "has no public shelf") { zane(["add", registry.url("tool")], project) }
       registry.publish("math", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
       expect_raises(Zane::UserError, "set its `from` to `source`") { zane(["build", "--target", "riscv64-linux-gnu"], project) }
@@ -811,15 +810,15 @@ describe Zane::Commands::Add do
     end
   end
 
-  it "labels a dependency with a key that source never writes, which imports its packages by their names" do
+  it "labels a dependency with a key, which is the first part of its shelves' import paths" do
     with_registry do |registry, project, log|
       registry.publish("math-lib", "v1.0", package_name: "math")
-      expect_raises(Zane::UserError, "cannot be the key; choose one with --as") { zane(["add", registry.url("math-lib")], project) }
+      expect_raises(Zane::UserError, "`math-lib` cannot be the key") { zane(["add", registry.url("math-lib")], project) }
       zane(["add", registry.url("math-lib"), "--as", "maths"], project)[0].should eq 0
       expect_raises(Zane::UserError, "already depends on `maths`") { zane(["add", registry.url("math-lib"), "--as", "maths"], project) }
       zane(["check"], project)[0].should eq 0
       id = "#{registry.stamp("math-lib", "v1.0")}math"
-      File.read_lines(log).last.should end_with "--package #{id}=#{entry("math-lib", "v1.0") / "src" / "lib" / "math"} --import app:math=#{id}"
+      File.read_lines(log).last.should end_with "--package #{id}=#{entry("math-lib", "v1.0") / "src" / "lib" / "math"} --import app:maths.math=#{id}"
     end
   end
 end
@@ -897,15 +896,26 @@ describe "the progress display" do
     end
   end
 
-  it "marks a failed fetch, though the command recovers and carries on" do
+  it "marks a failed fetch, though what asked for it carries on" do
     with_registry do |registry, project, _|
       registry.publish("math", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
       FileUtils.rm_rf(Zane::Home.packages)
       FileUtils.mv(registry.dir / "math", registry.dir / "gone")
-      status, lines = zane_on_terminal(["remove", "math"], project)
-      status.should eq 0
-      lines.map(&.sub(/ \([^()]*\)\z/, "")).should eq ["#{Zane::Progress::FAILED} Fetching math v1.0 from #{registry.url("math")}"]
+      with_terminal do |terminal|
+        Zane::Progress.run(terminal) { expect_raises(Zane::UserError) { zane(["fetch"], project, IO::Memory.new, terminal) } }
+        terminal.to_s.gsub(/\e\[[0-9;]*m/, "").should contain "#{Zane::Progress::FAILED} Fetching math v1.0 from #{registry.url("math")}"
+      end
+    end
+  end
+
+  it "shows no step for `zane remove`, which needs no checkout of the library" do
+    with_registry do |registry, project, _|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      FileUtils.rm_rf(Zane::Home.packages)
+      FileUtils.mv(registry.dir / "math", registry.dir / "gone")
+      zane_on_terminal(["remove", "math"], project).should eq({0, [] of String})
     end
   end
 
@@ -981,8 +991,8 @@ describe Zane::Commands::Remove do
     with_registry do |registry, project|
       registry.publish("math", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
-      File.write(project / "bin" / "app" / "main.zn", "package app;\nimport math$sqrt;\nimport mathExtra;\n")
-      zane(["remove", "math"], project).should eq({0, "Removed math.\n", "zane: warning: bin/app/main.zn:2 still imports a package of math\n"})
+      File.write(project / "bin" / "app" / "main.zn", "package app;\nimport math.math$sqrt;\nimport mathExtra.math;\nimport math;\n")
+      zane(["remove", "math"], project).should eq({0, "Removed math.\n", "zane: warning: bin/app/main.zn:2 still names a shelf of math\n"})
       deps_rows(project).should eq({} of String => Hash(String, String))
       lock_rows(project).keys.should be_empty
       expect_raises(Zane::UserError, "does not depend on `math`; it has no dependencies") { zane(["remove", "math"], project) }
@@ -1072,7 +1082,7 @@ describe Zane::Commands::Dev do
       zane(["build"], project)[0].should eq 0
       object = project / "out" / "deps" / Zane::Target::HOST / Zane::PackageUrl.parse(registry.url("math")).identity_hash / "v1.0" / "package.o"
       File.read_lines(log).last.should end_with "--package #{registry.id("math", "v1.0")}=#{local / "lib" / "math"} " \
-                                                "--import app:math=#{registry.id("math", "v1.0")} --link #{object}"
+                                                "--import app:math.math=#{registry.id("math", "v1.0")} --link #{object}"
 
       zane(["dev", "off", "math"], project)[1].should eq "math now links its release, v1.0.\n"
       deps_rows(project).should eq({"math" => {"version" => "v1.0", "from" => "release"}})
@@ -1086,7 +1096,7 @@ describe Zane::Commands::Dev do
       registry.publish("shapes", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
       expect_raises(Zane::UserError, "is not a project") { zane(["dev", "math", registry.dir.to_s], project) }
-      expect_raises(Zane::UserError, "gives the packages shapes, but math v1.0 gives math") do
+      expect_raises(Zane::UserError, "gives the shelves shapes, but math v1.0 gives math") do
         zane(["dev", "math", (registry.dir / "shapes").to_s], project)
       end
       deps_rows(project).should eq({"math" => {"version" => "v1.0", "from" => "release"}})
@@ -1156,7 +1166,7 @@ describe "test-deps" do
       zane(["add", registry.url("math")], project)[0].should eq 0
       status, output, _ = zane(["add", registry.url("probe"), "--test"], project)
       status.should eq 0
-      output.should contain "Import its packages in test/ with: import probe"
+      output.should contain "Import its shelves in test/ with: import probe.probe"
       deps_rows(project).as(Hash).keys.should eq ["math"]
       test_rows(project).should eq({"probe" => {"version" => "v3.0", "from" => "release"}})
       lock_rows(project).keys.should eq ["math", "probe"]
@@ -1167,18 +1177,18 @@ describe "test-deps" do
       FileUtils.rm_f(log)
       zane(["check"], project)[0].should eq 0
       File.read_lines(log).should eq [
-        "--check --no-root #{geo} --package #{math}=#{math_src} --import geo:math=#{math}",
+        "--check --no-root #{geo} --package #{math}=#{math_src} --import geo:math.math=#{math}",
         "--check --root --package app=#{project / "bin" / "app"} #{geo} --package #{math}=#{math_src} " \
-        "--import geo:math=#{math} --import app:geo=geo --import app:math=#{math}",
+        "--import geo:math.math=#{math} --import app:geo=geo --import app:math.math=#{math}",
         "--check --root --package test=#{project / "test" / "geo"} #{geo} " \
         "--package #{probe}=#{probe_src} --package #{math}=#{math_src} " \
-        "--import geo:math=#{math} --import test:geo=geo --import test:math=#{math} --import test:probe=#{probe}",
+        "--import geo:math.math=#{math} --import test:geo=geo --import test:math.math=#{math} --import test:probe.probe=#{probe}",
       ]
 
       File.delete(log)
       zane(["test"], project)[0].should eq 0
       File.read_lines(log).reject(&.starts_with?("--tier-up ")).last.should end_with(
-        "--import test:probe=#{probe} " \
+        "--import test:probe.probe=#{probe} " \
         "--link #{entry("math", "v1.0") / "build" / Zane::Target::HOST / "math.o"} " \
         "--link #{entry("probe", "v3.0") / "build" / Zane::Target::HOST / "probe.o"}")
 
@@ -1195,27 +1205,27 @@ describe "test-deps" do
       test_rows(project).should eq({"probe" => {"version" => "v3.1", "from" => "release"}})
       deps_rows(project).as(Hash).keys.should eq ["math"]
 
-      File.write(project / "test" / "geo" / "main.zn", "package test;\nimport probe$;\n")
+      File.write(project / "test" / "geo" / "main.zn", "package test;\nimport probe.probe$;\n")
       _, _, warning = zane(["remove", "probe"], project)
-      warning.should eq "zane: warning: test/geo/main.zn:2 still imports a package of probe\n"
+      warning.should eq "zane: warning: test/geo/main.zn:2 still names a shelf of probe\n"
       test_rows(project).should eq({} of String => Hash(String, String))
       lock_rows(project).keys.should eq ["math"]
     end
   end
 
-  it "refuses packages of one name among what a project or its tests import" do
-    with_registry do |registry, project|
+  it "gives a test-dep's shelf to the test packages alone, beside a dependency's shelf of that name" do
+    with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       registry.publish("math-two", "v1.0", package_name: "math")
+      add_library(project)
       zane(["add", registry.url("math")], project)[0].should eq 0
-      expect_raises(Zane::UserError, "the project's tests reach two packages named `math`") do
-        zane(["add", registry.url("math-two"), "--as", "two", "--test"], project)
-      end
-      Dir.mkdir_p(project / "lib" / "math")
-      File.write(project / "lib" / "math" / "m.zn", "package math;\n")
-      expect_raises(Zane::UserError, "the project reaches two packages named `math`: lib/math/ and `math` of the dependency `math`") do
-        zane(["check"], project)
-      end
+      zane(["add", registry.url("math-two"), "--as", "two", "--test"], project)[0].should eq 0
+      FileUtils.rm_f(log)
+      zane(["check"], project)[0].should eq 0
+      _, app, test = File.read_lines(log)
+      app.should_not contain ":two.math="
+      test.should end_with "--import test:geo=geo --import test:math.math=#{registry.id("math", "v1.0")} " \
+                           "--import test:two.math=#{registry.stamp("math-two", "v1.0")}math"
     end
   end
 end
@@ -1321,15 +1331,15 @@ describe Zane::Graph do
       line = File.read_lines(log).last
       line.should contain "--package #{math1}=#{entry("math", "v1.0") / "src" / "lib" / "math"}"
       line.should contain "--package #{math2}=#{entry("math", "v2.0") / "src" / "lib" / "math"}"
-      line.should contain "--import app:shapes=#{shapes} --import app:math=#{math2}"
-      line.should contain "--import #{shapes}:math=#{math1}"
+      line.should contain "--import app:shapes.shapes=#{shapes} --import app:math.math=#{math2}"
+      line.should contain "--import #{shapes}:math.math=#{math1}"
       line.should contain "--link #{entry("math", "v1.0") / "build" / Zane::Target::HOST / "math.o"}"
       line.should contain "--link #{entry("math", "v2.0") / "build" / Zane::Target::HOST / "math.o"}"
       zane(["tree"], project)[1].should end_with "Side by side: https://example.com/math v1.0, v2.0\n"
     end
   end
 
-  it "links two packages of one name side by side, when no one project reaches both" do
+  it "links two packages of one name side by side, each reached by its own project's key" do
     with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       registry.publish("shapes", "v1.0", deps: [{"math", "v1.0"}])
@@ -1339,8 +1349,8 @@ describe Zane::Graph do
       zane(["check"], project)[0].should eq 0
       other = "#{registry.stamp("other-math", "v1.0")}math"
       line = File.read_lines(log).last
-      line.should contain "--import #{registry.id("shapes", "v1.0")}:math=#{registry.id("math", "v1.0")}"
-      line.should end_with "--import app:shapes=#{registry.id("shapes", "v1.0")} --import app:math=#{other}"
+      line.should contain "--import #{registry.id("shapes", "v1.0")}:math.math=#{registry.id("math", "v1.0")}"
+      line.should end_with "--import app:shapes.shapes=#{registry.id("shapes", "v1.0")} --import app:otherMath.math=#{other}"
     end
   end
 
@@ -1378,7 +1388,7 @@ describe Zane::Graph do
       build.should_not contain "--package #{old}math"
       build.should contain "--package #{new}math="
       build.should contain "--package #{registry.id("math", "v2.0.0")}="
-      build.should contain "--import #{shapes}:math=#{new}math"
+      build.should contain "--import #{shapes}:math.math=#{new}math"
       remapped = project / "out" / "remapped" / Zane::Target::HOST
       shapes_object = entry("shapes", "v1.0") / "build" / Zane::Target::HOST / "shapes.o"
       lines.should contain "--remap #{old} #{new} #{shapes_object} #{remapped / "1-shapes.o"}"
@@ -1427,25 +1437,25 @@ describe Zane::Graph do
   end
 end
 
-describe "remapping a renamed dependency" do
-  it "imports the packages of the version pinned, found in the version chosen in its place" do
+describe "remapping a version with other shelves" do
+  it "gives the shelves of the version pinned, found in the version chosen in its place" do
     with_registry do |registry, project, log|
       registry.publish("math", "v1.0.0")
       registry.publish("math", "v1.2.0", also: ["extra"])
-      registry.publish("shapes", "v1.0", deps: [{"math", "v1.0.0"}], renames: [{"math", "math", "extra"}])
+      registry.publish("shapes", "v1.0", deps: [{"math", "v1.0.0"}])
       zane(["add", registry.url("shapes")], project)[0].should eq 0
-      zane(["add", registry.url("math"), "v1.2.0", "--rename", "extra=_"], project)[0].should eq 0
+      zane(["add", registry.url("math"), "v1.2.0"], project)[0].should eq 0
       zane(["remap", registry.url("math")], project)[0].should eq 0
       zane(["build"], project)[0].should eq 0
 
       shapes = registry.id("shapes", "v1.0")
       new = registry.stamp("math", "v1.2.0")
       imports = File.read_lines(log).last.split(" --import ").select(&.starts_with?("#{shapes}:"))
-      imports.should eq ["#{shapes}:extra=#{new}math"]
+      imports.should eq ["#{shapes}:math.math=#{new}math"]
     end
   end
 
-  it "refuses a version chosen in place of one whose package it lacks" do
+  it "refuses a version chosen in place of one whose shelf it lacks" do
     with_registry do |registry, project|
       registry.publish("math", "v1.0.0", also: ["extra"])
       registry.publish("math", "v1.2.0")
@@ -1453,7 +1463,7 @@ describe "remapping a renamed dependency" do
       zane(["add", registry.url("shapes")], project)[0].should eq 0
       zane(["add", registry.url("math"), "v1.2.0"], project)[0].should eq 0
       zane(["remap", registry.url("math")], project)[0].should eq 0
-      expect_raises(Zane::UserError, "https://example.com/math v1.2.0, linked in place of v1.0.0, has no public package `extra`") do
+      expect_raises(Zane::UserError, "https://example.com/math v1.2.0, linked in place of v1.0.0, has no public shelf `extra`") do
         zane(["build"], project)
       end
     end
@@ -1492,211 +1502,58 @@ describe "remapping more than one version" do
   end
 end
 
-private def rename_rows(project : Path) : Array(String)
-  text = File.read(project / "zane.coda")
-  match = text.match(/^renames \[\n(.*?)^\]/m)
-  match ? match[1].lines.map(&.split.join(" ")) : [] of String
-end
-
-describe "renames" do
-  it "lets a project use two dependencies that both publish a package of one name" do
-    with_registry do |registry, project, log|
-      registry.publish("math", "v1.0")
-      registry.publish("math-two", "v1.0", package_name: "math")
-      zane(["add", registry.url("math")], project)[0].should eq 0
-      expect_raises(Zane::UserError, "`zane rename`, or `zane add --rename`") do
-        zane(["add", registry.url("math-two"), "--as", "two"], project)
-      end
-      status, output, _ = zane(["add", registry.url("math-two"), "--as", "two", "--rename", "math=twoMath"], project)
-      status.should eq 0
-      output.should contain "Import its packages with: import twoMath"
-      rename_rows(project).should eq ["dependency package name", "two math twoMath"]
-
-      math, two = registry.id("math", "v1.0"), registry.stamp("math-two", "v1.0") + "math"
-      FileUtils.rm_f(log)
-      zane(["check"], project)[0].should eq 0
-      app = File.read_lines(log).find! { |l| l.includes?("--package app=") }
-      app.should contain "--import app:math=#{math}"
-      app.should contain "--import app:twoMath=#{two}"
-      app.should_not contain "app:math=#{two}"
-
-      zane(["tree"], project)[1].should contain "two v1.0 (math as twoMath), https://example.com/math-two"
-
-      expect_raises(Zane::UserError, "two packages named `math`") do
-        zane(["rename", "off", "two", "math"], project)
-      end
-      expect_raises(Zane::UserError, "drop every package of `two`") do
-        zane(["rename", "two", "math", "_"], project)
-      end
-      zane(["rename", "two", "math", "twoMath"], project)[1].should contain "already imported as `twoMath`; nothing changed"
-      zane(["rename", "two", "math", "second"], project).should eq({0, "`math` of two is now imported as `second`.\n", ""})
-      rename_rows(project).should eq ["dependency package name", "two math second"]
-
-      zane(["remove", "two"], project)[0].should eq 0
-      rename_rows(project).should be_empty
-      File.read(project / "zane.coda").should_not contain "renames"
-    end
-  end
-
-  it "drops a package, which no package of the project then imports" do
-    with_registry do |registry, project, log|
-      registry.publish("pair", "v1.0", also: ["extra"])
-      zane(["add", registry.url("pair"), "--rename", "extra=_"], project)[1].should contain "import pair"
-      FileUtils.rm_f(log)
-      zane(["check"], project)[0].should eq 0
-      extra = registry.stamp("pair", "v1.0") + "extra"
-      lines = File.read_lines(log)
-      lines.join("\n").should contain "--package #{extra}="
-      # The dependency's own packages still import it; the project's do not.
-      lines.join("\n").should contain "--import #{registry.stamp("pair", "v1.0")}pair:extra=#{extra}"
-      lines.join("\n").should_not contain "app:extra="
-      zane(["tree"], project)[1].should contain "pair v1.0 (extra dropped, pair)"
-      zane(["rename", "off", "pair", "extra"], project).should eq({0, "`extra` of pair is imported by its own name again.\n", ""})
-      rename_rows(project).should be_empty
-    end
-  end
-
-  it "reads a dependency's own renames for its own packages" do
-    with_registry do |registry, project, log|
-      registry.publish("math", "v1.0")
-      registry.publish("wrap", "v1.0", deps: [{"math", "v1.0"}], renames: [{"math", "math", "m"}])
-      zane(["add", registry.url("wrap")], project)[0].should eq 0
-      FileUtils.rm_f(log)
-      zane(["check"], project)[0].should eq 0
-      text = File.read(log)
-      text.should contain "--import #{registry.id("wrap", "v1.0")}:m=#{registry.id("math", "v1.0")}"
-      text.should_not contain "app:m="
-    end
-  end
-
-  it "refuses rows that break the rules of dependencies.md §2.1" do
-    with_registry do |registry, project|
-      registry.publish("math", "v1.0")
-      zane(["add", registry.url("math")], project)[0].should eq 0
-      {
-        {["rename", "nope", "math", "x"], "the project does not depend on `nope`"},
-        {["rename", "math", "math", "_x"], "which is not a package name"},
-        {["rename", "math", "math", "Big"], "which is not a package name"},
-        {["rename", "math", "math", "test"], "the name of every test package"},
-        {["rename", "math", "geometry", "geo"], "names a package https://example.com/math v1.0 does not ship"},
-      }.each do |args, message|
-        expect_raises(Zane::UserError, message) { zane(args, project) }
-      end
-      zane(["rename", "off", "math", "math"], project)[1].should contain "is not renamed; nothing changed"
-      zane(["rename", "math", "math", "math"], project)[1].should contain "is not renamed; nothing changed"
-      expect_raises(Zane::UserError, "its own name, which changes nothing") do
-        zane(["add", registry.url("math"), "--as", "same", "--rename", "math=math"], project)
-      end
-      expect_raises(Zane::UserError, "--rename takes PACKAGE=NAME") do
-        zane(["add", registry.url("math"), "--as", "other", "--rename", "math"], project)
-      end
-
-      base = File.read(project / "zane.coda")
-      {
-        {"renames [\n    key package name\n    math math m\n]\n", "is a table of `dependency`, `package` and `name`"},
-        {"renames [\n    dependency package name\n    math math m\n    math math n\n]\n", "two rows for the package `math` of `math`"},
-        {"renames [\n    dependency package name\n    other math m\n]\n", "names `other`, which is not a dependency"},
-      }.each do |table, message|
-        File.write(project / "zane.coda", base + "\n" + table)
-        expect_raises(Zane::UserError, message) { Zane::Manifest.load(project) }
-      end
-    end
-  end
-end
-
-describe "renames across the other commands" do
-  it "keeps the rows through update, and refuses a tag that no longer ships a renamed package" do
-    with_registry do |registry, project|
-      registry.publish("math", "v1.0")
-      registry.publish("math-two", "v1.0", package_name: "math")
-      zane(["add", registry.url("math")], project)[0].should eq 0
-      zane(["add", registry.url("math-two"), "--as", "two", "--rename", "math=twoMath"], project)[0].should eq 0
-      registry.publish("math-two", "v1.1", package_name: "math")
-      zane(["update", "two"], project)[0].should eq 0
-      rename_rows(project).should eq ["dependency package name", "two math twoMath"]
-      registry.publish("math-two", "v1.2", package_name: "algebra")
-      expect_raises(Zane::UserError, "`zane rename off two math` removes the row") do
-        zane(["update", "two"], project)
-      end
-    end
-  end
-
-  it "gives a test-deps package its name in the test build alone" do
+describe "a package name two libraries share" do
+  it "gives each dependency's shelf the import path of its key" do
     with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       registry.publish("math-two", "v1.0", package_name: "math")
       add_library(project)
       zane(["add", registry.url("math")], project)[0].should eq 0
-      zane(["add", registry.url("math-two"), "--as", "two", "--test", "--rename", "math=twoMath"], project)[1]
-        .should contain "Import its packages in test/ with: import twoMath"
+      zane(["add", registry.url("math-two"), "--as", "two"], project)[1].should contain "Import its shelves with: import two.math"
       FileUtils.rm_f(log)
       zane(["check"], project)[0].should eq 0
-      test = File.read_lines(log).find! { |l| l.includes?("--package test=") }
-      test.should contain "--import test:twoMath=#{registry.stamp("math-two", "v1.0")}math"
-      test.should contain "--import test:math=#{registry.id("math", "v1.0")}"
+
+      math, two = registry.id("math", "v1.0"), registry.stamp("math-two", "v1.0") + "math"
+      builds = File.read_lines(log)
+      builds.size.should eq 3
+      {"geo", "app", "test"}.zip(builds) do |package, line|
+        line.should contain "--import #{package}:math.math=#{math} --import #{package}:two.math=#{two}"
+      end
+      zane(["tree"], project)[1].should contain "two v1.0 (math), https://example.com/math-two"
     end
   end
 
-  it "points out the files that still import a removed package by its project name" do
-    with_registry do |registry, project|
-      registry.publish("math-two", "v1.0", package_name: "math")
-      zane(["add", registry.url("math-two"), "--as", "two", "--rename", "math=twoMath"], project)[0].should eq 0
-      File.write(project / "bin" / "app" / "main.zn", "package app;\nimport twoMath;\nimport math;\n")
-      zane(["remove", "two"], project)[2].should eq "zane: warning: bin/app/main.zn:2 still imports a package of two\n"
-    end
-  end
-end
-
-describe "zane rename with a dependency keyed off" do
-  it "removes a row by naming the package's own name" do
-    with_registry do |registry, project|
+  it "keys a dependency's imports by the dependency's own manifest" do
+    with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       registry.publish("math-two", "v1.0", package_name: "math")
+      registry.publish("wrap", "v1.0", deps: [{"math", "v1.0"}])
+      zane(["add", registry.url("wrap")], project)[0].should eq 0
+      zane(["add", registry.url("math-two"), "--as", "math"], project)[0].should eq 0
+      FileUtils.rm_f(log)
+      zane(["check"], project)[0].should eq 0
+      text = File.read(log)
+      text.should contain "--import #{registry.id("wrap", "v1.0")}:math.math=#{registry.id("math", "v1.0")}"
+      text.should contain "--import app:math.math=#{registry.stamp("math-two", "v1.0")}math"
+    end
+  end
+
+  it "lets the project's own packages and a dependency's shelf share a name" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0", also: ["app", "opengl"])
+      {"math", "gui", "gui/opengl"}.each do |path|
+        Dir.mkdir_p(project / "lib" / path)
+        File.write(project / "lib" / path / "p.zn", "package #{path.split('/').last};\n")
+      end
       zane(["add", registry.url("math")], project)[0].should eq 0
-      zane(["add", registry.url("math-two"), "--as", "off", "--rename", "math=twoMath"], project)[0].should eq 0
-      zane(["rename", "off", "math", "second"], project)[0].should eq 0
-      rename_rows(project).should eq ["dependency package name", "off math second"]
-      zane(["rename", "math", "math", "algebra"], project)[0].should eq 0
-      zane(["rename", "math", "math", "math"], project).should eq({0, "`math` of math is imported by its own name again.\n", ""})
-      rename_rows(project).should eq ["dependency package name", "off math second"]
-    end
-  end
-end
-
-describe "subpackage names" do
-  it "keeps a subpackage's name apart from the dependencies' packages, renamed or not" do
-    with_registry do |registry, project|
-      registry.publish("opengl", "v1.0")
-      Dir.mkdir_p(project / "lib" / "gui" / "opengl")
-      File.write(project / "lib" / "gui" / "gui.zn", "package gui;\n")
-      File.write(project / "lib" / "gui" / "opengl" / "gl.zn", "package opengl;\n")
-      expect_raises(Zane::UserError, "the project reaches two packages named `opengl`: the subpackage lib/gui/opengl/ and `opengl` of the dependency `opengl`") do
-        zane(["add", registry.url("opengl")], project)
-      end
-      zane(["add", registry.url("opengl"), "--rename", "opengl=gl"], project)[0].should eq 0
-      expect_raises(Zane::UserError, "the subpackage lib/gui/opengl/ and `opengl` of the dependency `opengl` (https://example.com/opengl);") do
-        zane(["rename", "opengl", "opengl", "opengl"], project)
-      end
-      registry.publish("glx", "v1.0")
-      expect_raises(Zane::UserError, "the subpackage lib/gui/opengl/ and `glx` of the dependency `glx` (https://example.com/glx), renamed `opengl`") do
-        zane(["add", registry.url("glx"), "--rename", "glx=opengl"], project)
-      end
-    end
-  end
-
-  it "keeps a test-dep's package apart only from a subpackage a nested test imports" do
-    with_registry do |registry, project|
-      registry.publish("opengl", "v1.0")
-      Dir.mkdir_p(project / "lib" / "gui" / "opengl")
-      File.write(project / "lib" / "gui" / "gui.zn", "package gui;\n")
-      File.write(project / "lib" / "gui" / "opengl" / "gl.zn", "package opengl;\n")
-      Dir.mkdir_p(project / "test" / "gui" / "opengl")
-      File.write(project / "test" / "gui" / "opengl" / "gl_test.zn", "package test;\n")
-      expect_raises(Zane::UserError, "the project's tests reach two packages named `opengl`: the subpackage lib/gui/opengl/ and `opengl` of the dependency `opengl`") do
-        zane(["add", registry.url("opengl"), "--test"], project)
-      end
-      FileUtils.rm_rf(project / "test" / "gui" / "opengl")
-      zane(["add", registry.url("opengl"), "--test"], project)[0].should eq 0
+      FileUtils.rm_f(log)
+      zane(["check"], project)[0].should eq 0
+      stamp = registry.stamp("math", "v1.0")
+      app = File.read_lines(log).last
+      app.should contain "--import gui:math=math --import gui:opengl=gui.opengl --import gui:math.app=#{stamp}app " \
+                         "--import gui:math.math=#{stamp}math --import gui:math.opengl=#{stamp}opengl"
+      app.should end_with "--import app:gui=gui --import app:math=math --import app:math.app=#{stamp}app " \
+                          "--import app:math.math=#{stamp}math --import app:math.opengl=#{stamp}opengl"
     end
   end
 
@@ -1708,6 +1565,58 @@ describe "subpackage names" do
         File.write(project / "lib" / top / "opengl" / "gl.zn", "package opengl;\n")
       end
       zane(["check"], project)[0].should eq 0
+    end
+  end
+end
+
+describe "a manifest with a renames table" do
+  it "cannot be written: `zane add` has no --rename" do
+    with_registry do |registry, project|
+      registry.publish("math", "v1.0")
+      expect_raises(Zane::UserError, "unknown option --rename") do
+        zane(["add", registry.url("math"), "--rename", "math=m"], project)
+      end
+    end
+  end
+
+  it "is refused, in the project and in a dependency" do
+    with_registry do |registry, project|
+      registry.publish("math", "v1.0")
+      registry.publish("wrap", "v1.0", deps: [{"math", "v1.0"}], renames: true)
+      expect_raises(Zane::UserError, /wrap .*a manifest has no `renames` table/) do
+        zane(["add", registry.url("wrap")], project)
+      end
+      File.write(project / "zane.coda", File.read(project / "zane.coda") + "\nrenames [\n    dependency package name\n]\n")
+      expect_raises(Zane::UserError, "a manifest has no `renames` table; its project has to delete the table and import each package by its dependency's key") do
+        Zane::Manifest.load(project)
+      end
+    end
+  end
+end
+
+describe "a dependency key" do
+  it "is refused when an import path cannot begin with it" do
+    with_registry do |_, project|
+      File.write(project / "zane.coda", File.read(project / "zane.coda").sub("from\n", "from\n    math-lib v1.0 release\n"))
+      expect_raises(Zane::UserError, "the dependency key `math-lib` is not a valid key") { Zane::Manifest.load(project) }
+    end
+  end
+end
+
+describe "two keys that name one version" do
+  it "link one copy of it, whose code comes from one place" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      expect_raises(Zane::UserError, "`math` and `again` are one version, example.com/math v1.0, but come from `release` and `source`") do
+        zane(["add", registry.url("math"), "--as", "again", "--from-source"], project)
+      end
+      zane(["add", registry.url("math"), "--as", "again"], project)[0].should eq 0
+      zane(["build"], project)[0].should eq 0
+      math = registry.id("math", "v1.0")
+      line = File.read_lines(log).last
+      line.should contain "--import app:math.math=#{math} --import app:again.math=#{math}"
+      line.scan("--link").size.should eq 1
     end
   end
 end

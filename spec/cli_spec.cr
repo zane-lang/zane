@@ -11,9 +11,11 @@ describe Zane::CLI do
     run("--version").should eq({0, "zane #{Zane::VERSION}\n", ""})
   end
 
-  it "rejects an unknown command" do
-    status, _, err = run("frobnicate")
-    status.should eq 2
-    err.should contain "unknown command `frobnicate`"
+  it "rejects an unknown command, `rename` among them" do
+    {"frobnicate", "rename"}.each do |command|
+      status, _, err = run(command)
+      status.should eq 2
+      err.should contain "unknown command `#{command}`"
+    end
   end
 end
