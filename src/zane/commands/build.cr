@@ -114,15 +114,15 @@ module Zane::Commands
     end
 
     # The flags for the project's library packages, after the build's own
-    # first package: each by its path, and the keys each may import, of its
-    # own project and of the public packages its dependencies give it
+    # first package: each by its path, and the import paths each may use, of
+    # its own project's packages and its dependencies' public shelves
     # (packages.md §4.3).
     private def library_flags(g : Graph) : Array(String)
       flags = layout.libs.flat_map { |l| ["--package", "#{l.path}=#{l.dir}"] }
       flags.concat(g.package_flags)
       layout.libs.each do |l|
-        own = layout.keys(l).map { |key, target| {key, target.path} }
-        flags.concat(g.keyed(l.path, own + g.public_keys(g.direct)))
+        own = layout.imports(l).map { |path, target| {path, target.path} }
+        flags.concat(g.import_flags(l.path, own + g.shelf_imports(g.direct)))
       end
       flags
     end
@@ -130,7 +130,7 @@ module Zane::Commands
     # A library build, with no root, which checks every library package.
     private def library_build : Array(String)
       first = layout.libs.first
-      keyed(Compiler.root_flags(false) + library_flags(graph), first.path, first.name)
+      import_limited(Compiler.root_flags(false) + library_flags(graph), first.path, first.name)
     end
 
     # How much memory each thread of execution's nested scopes may take, as
@@ -147,27 +147,27 @@ module Zane::Commands
 
     # A program's build: the program package first, the root, with the
     # project's top-level library packages and its dependencies' public
-    # packages to import, started with the build's arguments. The
+    # shelves to import, started with the build's arguments. The
     # dependencies are compiled with them too, since an exported lambda has
     # the rights of root-package code wherever it is declared (spec
     # packages.md §6.1, §8.4); `Graph#objects` says how the cache keeps them.
     private def program_build(program : Layout::Program) : Array(String)
       g = graph
-      own = layout.program_keys.map { |key, target| {key, target.path} }
+      own = layout.program_imports.map { |path, target| {path, target.path} }
       flags = Compiler.root_flags(true) + region_flags + build_argument_flags + ["--package", "#{program.name}=#{program.dir}"] + library_flags(g) +
-              g.keyed(program.name, own + g.public_keys(g.direct))
-      keyed(flags, program.name, program.name)
+              g.import_flags(program.name, own + g.shelf_imports(g.direct))
+      import_limited(flags, program.name, program.name)
     end
 
     # A test build: the test package first, the root, importing what a user
-    # of the packages it tests imports, and the public packages of `deps`
+    # of the packages it tests imports, and the public shelves of `deps`
     # and `test-deps` (packages.md §7.3).
     private def test_build(test : Layout::Test) : Array(String)
       g = test_graph
-      own = layout.test_keys(test).map { |key, target| {key, target.path} }
+      own = layout.test_imports(test).map { |path, target| {path, target.path} }
       flags = Compiler.root_flags(true) + region_flags + build_argument_flags + ["--package", "#{Project::TEST_PACKAGE}=#{test.dir}"] + library_flags(g) +
-              g.keyed(Project::TEST_PACKAGE, own + g.public_keys(g.direct + g.test_direct))
-      keyed(flags, Project::TEST_PACKAGE, Project::TEST_PACKAGE)
+              g.import_flags(Project::TEST_PACKAGE, own + g.shelf_imports(g.direct + g.test_direct))
+      import_limited(flags, Project::TEST_PACKAGE, Project::TEST_PACKAGE)
     end
 
     # The builds `zane check` checks, each named as its progress line names
@@ -180,11 +180,12 @@ module Zane::Commands
       builds
     end
 
-    # Once any `--import` is given, each package imports through its keys
-    # alone (compiler docs/design/separate-compilation.md C10). A build
-    # whose packages import nothing gives the first package its own name as its
-    # key, so the package is still held to its keys.
-    private def keyed(flags : Array(String), id : String, name : String) : Array(String)
+    # Once any `--import` is given, each package imports only what its own
+    # `--import` flags give it (compiler docs/design/separate-compilation.md
+    # C10). *flags*, or, when no package of the build imports anything, *flags*
+    # with the package *id* given its own name *name* to import, so the rule
+    # still holds.
+    private def import_limited(flags : Array(String), id : String, name : String) : Array(String)
       flags.includes?("--import") ? flags : flags + ["--import", "#{id}:#{name}=#{id}"]
     end
 

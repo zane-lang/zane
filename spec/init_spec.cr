@@ -199,8 +199,8 @@ describe Zane::Commands::Init do
       lock["resolutions"].should eq({"columns" => ["url", "commit"], "rows" => {"std" => {"url" => STD, "commit" => STD_V010}}})
 
       source = File.read(root / "bin" / "myApp" / "main.zn")
-      source.should start_with "package myApp;\n\nimport core$;\n"
-      source.should contain "Unit main(console @capabilities$Console) {"
+      source.should start_with "package myApp;\n\nimport std.core$;\n"
+      source.should contain "Unit main(console Console) {"
       source.should contain %(console!print("hello world");)
       source.should_not contain "@program$"
       Dir.exists?(root / "test").should be_false
@@ -217,7 +217,7 @@ describe Zane::Commands::Init do
       read_coda(root / "zane.coda")["deps"].should eq({"columns" => ["version", "from"], "rows" => {} of String => Hash(String, String)})
       read_coda(root / "zane-lock.coda")["resolutions"].should eq({"columns" => ["url", "commit"], "rows" => {} of String => Hash(String, String)})
       source = File.read(root / "bin" / "app" / "main.zn")
-      source.should_not contain "import core$;"
+      source.should_not contain "import std.core$;"
       source.should contain "@primitives$Unit main(console @capabilities$Console) {"
       source.should contain "console!print(text);"
       source.should_not contain "@program$"
@@ -244,7 +244,7 @@ describe Zane::Commands::Init do
       output.should contain "It depends on std v0.10, the newest in the package cache, since std could not be reached"
       read_coda(tmp / "app" / "zane.coda")["deps"].should eq({"columns" => ["version", "from"], "rows" => {"std" => {"version" => "v0.10", "from" => "source"}}})
       read_coda(tmp / "app" / "zane-lock.coda")["resolutions"].should eq({"columns" => ["url", "commit"], "rows" => {"std" => {"url" => std, "commit" => STD_V010}}})
-      File.read(tmp / "app" / "bin" / "app" / "main.zn").should contain "import core$;"
+      File.read(tmp / "app" / "bin" / "app" / "main.zn").should contain "import std.core$;"
     end
   end
 
@@ -262,16 +262,14 @@ describe Zane::Commands::Init do
     end
   end
 
-  it "refuses a package name std has, and writes nothing" do
+  it "lets the first package share its name with one of std's shelves" do
     with_tmp do |tmp|
-      expect_raises(Zane::UserError, "std v0.10 has a package named `core`") do
-        init([(tmp / "core").to_s, "--no-git"], packages: tmp / "packages")
-      end
-      File.exists?(tmp / "core").should be_false
+      init([(tmp / "core").to_s, "--no-git"], packages: tmp / "packages")
+      File.read(tmp / "core" / "bin" / "core" / "main.zn").should start_with "package core;\n\nimport std.core$;\n"
     end
   end
 
-  it "refuses a std without a core package, and writes nothing" do
+  it "refuses a std without a core shelf, and writes nothing" do
     with_tmp do |tmp|
       std = copy_std("coreless-#{Random::Secure.hex(4)}")
       dir = File.join(STD_ROOT, Path[std].basename)
@@ -279,7 +277,7 @@ describe Zane::Commands::Init do
       git("mv", "lib/other/core.zn", "lib/other/other.zn", dir: dir)
       git("commit", "-q", "-m", "no core", dir: dir)
       git("tag", "v0.11", dir: dir)
-      expect_raises(Zane::UserError, "std v0.11 has no public `core` package") do
+      expect_raises(Zane::UserError, "std v0.11 has no public `core` shelf") do
         init([(tmp / "app").to_s, "--no-git"], std: std, packages: tmp / "packages")
       end
       File.exists?(tmp / "app").should be_false
@@ -357,14 +355,14 @@ describe Zane::Commands::Init do
       manifest = read_coda(tmp / "geo" / "zane.coda")
       manifest["zane-version"].should eq "v0.3"
       library = File.read(tmp / "geo" / "lib" / "geometry" / "geometry.zn")
-      library.should start_with "package geometry;\n\nimport core$;\n"
+      library.should start_with "package geometry;\n\nimport std.core$;\n"
       library.should contain "Int double(n Int) => n + n;"
       Dir.exists?(tmp / "geo" / "bin").should be_false
       test = File.read(tmp / "geo" / "test" / "geometry" / "main.zn")
-      test.should start_with "package test;\n\nimport core$;\nimport geometry;\n"
+      test.should start_with "package test;\n\nimport std.core$;\nimport geometry;\n"
       test.should contain "if(geometry$double(Int(21)) ~= 42) {"
       test.should contain %(abort @primitives$String("double(21) is not 42");)
-      test.should contain "Unit?@primitives$String main(console @capabilities$Console) {"
+      test.should contain "Unit?@primitives$String main(console Console) {"
       test.should_not contain "@program$"
     end
   end

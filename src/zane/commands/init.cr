@@ -89,7 +89,7 @@ module Zane::Commands
       end
       if @std
         std = Std.pin(@std_url, @packages)
-        check_std(name, release, std)
+        check_std(release, std)
       end
 
       # Checked again, since the directory may have changed while the
@@ -109,24 +109,17 @@ module Zane::Commands
       @output.puts "Created a project in #{root} with #{what}, built by the compiler #{release.tag}#{which}."
       if std
         where = std.cached ? ", the newest in the package cache, since std could not be reached" : ""
-        @output.puts "It depends on std #{std.tag}#{where}, compiled from source, for the core package."
+        @output.puts "It depends on std #{std.tag}#{where}, compiled from source, for the core shelf."
       end
     end
 
     # Refuses a std the project could not build with: one without the `core`
-    # package the templates import, one with a package named *name*, which
-    # would clash with the project's first package
-    # (spec dependencies.md §8), or one that needs another compiler than
+    # shelf the templates import, or one that needs another compiler than
     # *release*, which builds every package of the project (§2.1).
-    private def check_std(name : String, release : CompilerRelease, std : Std::Pin) : Nil
+    private def check_std(release : CompilerRelease, std : Std::Pin) : Nil
       src = Std.source(@std_url, std.tag, @packages)
-      names = Layout.new(src).public_libs.map(&.name)
-      unless names.includes?("core")
-        raise UserError.new("std #{std.tag} has no public `core` package, which the code `init` writes imports; run again with --no-std")
-      end
-      if names.includes?(name)
-        raise UserError.new("std #{std.tag} has a package named `#{name}`, which the project's first package cannot share; " \
-                            "choose another name with --name, or run again with --no-std")
+      if Layout.new(src).public_libs.none? { |l| l.name == "core" }
+        raise UserError.new("std #{std.tag} has no public `core` shelf, which the code `init` writes imports; run again with --no-std")
       end
       needed = Manifest.load(src).zane_version
       major, minor = CompilerRelease.version(release.tag).not_nil!
@@ -270,14 +263,15 @@ module Zane::Commands
     end
 
     # A program reaches the console only through a capability parameter of its
-    # entry point (spec effects.md §6.1).
+    # entry point, here core's `Console`, whose `print` takes core's `String`
+    # (spec effects.md §6.1, §6.6).
     private def application_source(name : String) : String
       <<-ZANE
         package #{name};
 
-        import core$;
+        import #{Std::KEY}.core$;
 
-        Unit main(console @capabilities$Console) {
+        Unit main(console Console) {
         \tconsole!print("hello world");
         \treturn Unit();
         }
@@ -289,7 +283,7 @@ module Zane::Commands
       <<-ZANE
         package #{name};
 
-        import core$;
+        import #{Std::KEY}.core$;
 
         /// Every declaration is public unless its name starts with `_`.
         Int double(n Int) => n + n;
@@ -304,10 +298,10 @@ module Zane::Commands
       <<-ZANE
         package test;
 
-        import core$;
+        import #{Std::KEY}.core$;
         import #{name};
 
-        Unit?@primitives$String main(console @capabilities$Console) {
+        Unit?@primitives$String main(console Console) {
         \tif(#{name}$double(Int(21)) ~= 42) {
         \t\tabort @primitives$String("double(21) is not 42");
         \t}

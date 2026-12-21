@@ -133,22 +133,6 @@ module Zane::Commands
       {tag, commit}
     end
 
-    # The own names of *dep*'s public library packages (spec packages.md
-    # §4.3), read from its checkout or local project, before any `renames`
-    # row of the project's (`Manifest#import_name` maps them). Nil when its
-    # code cannot be read here.
-    private def package_names(dep : Dependency) : Array(String)?
-      root = if Manifest.path?(dep.from)
-               Path[dep.from].expand(workspace.root)
-             else
-               resolution = workspace.manifest.resolutions[dep.key]
-               CacheEntry.new(PackageUrl.parse(resolution.url), dep.version).source(resolution.commit)
-             end
-      Layout.new(root).public_libs.map(&.name)
-    rescue UserError
-      nil
-    end
-
     # Whether two commit hashes, either of them abbreviated, are one commit.
     private def same_commit?(a : String, b : String) : Bool
       a.starts_with?(b) || b.starts_with?(a)
@@ -163,12 +147,9 @@ module Zane::Commands
     @key : String? = nil
     @from_source = false
     @test = false
-    # Each `--rename PACKAGE=NAME`, a `renames` row written with the
-    # dependency (spec dependencies.md §2.3).
-    @renames = [] of {String, String}
 
     def usage : String
-      "usage: zane add <url> [tag] [--as KEY] [--from-source] [--test] [--rename PACKAGE=NAME ...]"
+      "usage: zane add <url> [tag] [--as KEY] [--from-source] [--test]"
     end
 
     def arity : Range(Int32, Int32)
@@ -179,11 +160,6 @@ module Zane::Commands
       p.on("--as KEY", "The key to import the library by, instead of the last part of its URL") { |v| @key = v }
       p.on("--from-source", "Compile the library here rather than link its prebuilt objects") { @from_source = true }
       p.on("--test", "Record it in `test-deps`, for the test packages alone") { @test = true }
-      p.on("--rename PACKAGE=NAME", "Import its package PACKAGE by NAME in the project, or drop it when NAME is _") do |v|
-        package, eq, name = v.partition('=')
-        raise UserError.new("--rename takes PACKAGE=NAME, such as math=otherMath\n#{usage}") if eq.empty?
-        @renames << {package, name}
-      end
     end
 
     def run : Int32
@@ -198,16 +174,6 @@ module Zane::Commands
 
       dep = Dependency.new(key, tag, @from_source ? "source" : "release", @test)
       manifest = ws.manifest.with_dependency(dep, Resolution.new(url.url, commit))
-      renames = @renames.map { |package, name| Zane::Rename.new(key, package, name) }
-      renames.each_with_index do |r, i|
-        if error = Manifest.rename_error(r, manifest.all_deps)
-          raise UserError.new(error)
-        end
-        if renames[0, i].any? { |o| o.package == r.package }
-          raise UserError.new("--rename names the package `#{r.package}` twice")
-        end
-      end
-      manifest = manifest.with_renames(manifest.renames + renames)
       # The whole graph is resolved before anything is written, so a library
       # that cannot be resolved is never recorded.
       graph = resolve(manifest)
@@ -216,9 +182,6 @@ module Zane::Commands
       ProjectFiles.change(ws.root,
         ->(doc : Coda::Doc) {
           ProjectFiles.deps(doc, @test)[key] = Coda::Row.new.insert("version", tag).insert("from", dep.from)
-          renames.each do |r|
-            ProjectFiles.renames(doc) << Coda::Row.new.insert("dependency", key).insert("package", r.package).insert("name", r.name)
-          end
           nil
         },
         ->(doc : Coda::Doc) { ProjectFiles.resolutions(doc)[key] = Coda::Row.new.insert("url", url.url).insert("commit", commit); nil })
@@ -231,8 +194,8 @@ module Zane::Commands
               "linked from its prebuilt objects"
             end
       @output.puts "Added #{key} #{tag} (#{url}, commit #{commit[0, 12]}), #{how}#{@test ? ", for the tests" : ""}."
-      imports = edge.publics.map { |name, _| "import #{name}" }
-      @output.puts "Import its packages#{@test ? " in test/" : ""} with: #{imports.join(", ")}"
+      imports = edge.package.layout.public_libs.map { |l| "import #{edge.import_path(l)}" }
+      @output.puts "Import its shelves#{@test ? " in test/" : ""} with: #{imports.join(", ")}"
       0
     end
 
@@ -245,9 +208,6 @@ module Zane::Commands
       key = @key || url.basename
       return nil unless ws.manifest.dependency?(key)
       dep = dependency(key)
-      unless @renames.empty?
-        raise UserError.new("`#{key}` is already a dependency; `zane rename` renames its packages")
-      end
       locked = ws.manifest.resolutions[key]
       unless PackageUrl.parse(locked.url).normalized == url.normalized
         raise UserError.new("the project already depends on `#{key}`, at #{locked.url}; choose another key with --as")
@@ -277,7 +237,7 @@ module Zane::Commands
     private def choose_key(ws : Workspace, url : PackageUrl) : String
       key = @key || url.basename
       unless Project.valid_name?(key)
-        raise UserError.new("`#{key}` is not a package name, so it cannot be the key; choose one with --as")
+        raise UserError.new("`#{key}` cannot be the key: a key is camelCase, like `std`; choose one with --as")
       end
       if ws.manifest.dependency?(key)
         raise UserError.new("the project already depends on `#{key}`; change its version with `zane update`")
@@ -287,7 +247,7 @@ module Zane::Commands
   end
 
   # `zane remove <key>` (§3): drops a dependency from both files, and points
-  # out the source files that still import one of its packages.
+  # out the source files that still import one of its shelves.
   class Remove < EditCommand
     def usage : String
       "usage: zane remove <key>"
@@ -301,17 +261,12 @@ module Zane::Commands
       ws = workspace
       dep = dependency(@args[0])
       key = dep.key
-      names = (package_names(dep) || [] of String).compact_map { |n| ws.manifest.import_name(key, n) }
       ProjectFiles.change(ws.root,
-        ->(doc : Coda::Doc) {
-          ProjectFiles.deps(doc, dep.test).delete(key)
-          ProjectFiles.delete_renames(doc) { |r| r["dependency"] == key }
-          nil
-        },
+        ->(doc : Coda::Doc) { ProjectFiles.deps(doc, dep.test).delete(key); nil },
         ->(doc : Coda::Doc) { ProjectFiles.resolutions(doc).delete(key); nil })
       @output.puts "Removed #{key}."
-      ws.importers(names).each do |file, line|
-        @error.puts "zane: warning: #{file}:#{line} still imports a package of #{key}"
+      ws.importers(key).each do |file, line|
+        @error.puts "zane: warning: #{file}:#{line} still names a shelf of #{key}"
       end
       0
     end
@@ -422,15 +377,15 @@ module Zane::Commands
 
     # A local project stands in for the release it replaces, and is named
     # with that release's stamp (spec dependencies.md §12.2), so it has to
-    # be the same package: it must provide the public library packages the
-    # pinned commit provides.
+    # be the same package: it must provide the public shelves the pinned
+    # commit provides.
     private def same_package(dep : Dependency, dir : Path) : Nil
       local = Layout.new(dir).public_libs.map(&.name).sort
       resolution = workspace.manifest.resolutions[dep.key]
       source = CacheEntry.new(PackageUrl.parse(resolution.url), dep.version).source(resolution.commit)
       pinned = Layout.new(source).public_libs.map(&.name).sort
       return if local == pinned
-      raise UserError.new("#{dir} gives the packages #{local.join(", ")}, but #{dep.key} #{dep.version} gives " \
+      raise UserError.new("#{dir} gives the shelves #{local.join(", ")}, but #{dep.key} #{dep.version} gives " \
                           "#{pinned.join(", ")}; a local project stands in for the same package")
     end
 
@@ -492,72 +447,6 @@ module Zane::Commands
         @error.puts "zane: warning: no package the project depends on is #{url}"
       end
       0
-    end
-  end
-
-  # `zane rename <key> <package> <name>` and `zane rename off <key>
-  # <package>` (§3): gives a dependency's package another name in the
-  # project, or drops it when the name is `_`, or imports it by its own name
-  # again (spec dependencies.md §2.1, §2.3, §8).
-  class Rename < EditCommand
-    def usage : String
-      "usage: zane rename <key> <package> <name> | zane rename off <key> <package> | zane rename <key> <package> <package>"
-    end
-
-    def arity : Range(Int32, Int32)
-      3..3
-    end
-
-    def run : Int32
-      ws = workspace
-      manifest = ws.manifest
-      # Naming the package's own name removes its row too, which works
-      # whatever the keys are, a key `off` included.
-      off_form = @args[0] == "off" && manifest.dependency?("off").nil?
-      key, package = off_form ? {@args[1], @args[2]} : {@args[0], @args[1]}
-      off = off_form || @args[1] == @args[2]
-      dependency(key)
-      current = manifest.renames.find { |r| r.dependency == key && r.package == package }
-      others = manifest.renames.reject { |r| r.dependency == key && r.package == package }
-      if off
-        unless current
-          @output.puts "`#{package}` of #{key} is not renamed; nothing changed."
-          return 0
-        end
-        renames = others
-      else
-        rename = Zane::Rename.new(key, package, @args[2])
-        if error = Manifest.rename_error(rename, manifest.all_deps)
-          raise UserError.new(error)
-        end
-        if current == rename
-          @output.puts "`#{package}` of #{key} is already #{described(rename)}; nothing changed."
-          return 0
-        end
-        renames = others + [rename]
-      end
-
-      # The rows are checked against the dependency's checkout, and the names
-      # against everything else the project imports, before either is written.
-      resolve(manifest.with_renames(renames))
-      name = rename.try(&.name)
-      ProjectFiles.change(ws.root, ->(doc : Coda::Doc) {
-        ProjectFiles.delete_renames(doc) { |r| r["dependency"] == key && r["package"] == package }
-        if name
-          ProjectFiles.renames(doc) << Coda::Row.new.insert("dependency", key).insert("package", package).insert("name", name)
-        end
-        nil
-      })
-      if rename
-        @output.puts "`#{package}` of #{key} is now #{described(rename)}."
-      else
-        @output.puts "`#{package}` of #{key} is imported by its own name again."
-      end
-      0
-    end
-
-    private def described(rename : Zane::Rename) : String
-      rename.drop? ? "dropped" : "imported as `#{rename.name}`"
     end
   end
 
@@ -651,10 +540,7 @@ module Zane::Commands
              in .source?  then "from source"
              in .path?    then "from #{package.manifest.root}"
              end
-      names = package.layout.public_libs.map do |l|
-        name = edge.name(l.name)
-        name.nil? ? "#{l.name} dropped" : name == l.name ? name : "#{l.name} as #{name}"
-      end
+      names = package.layout.public_libs.map(&.name)
       "#{edge.key} #{package.tag} (#{names.join(", ")}), #{package.url}, #{from}"
     end
   end

@@ -138,10 +138,10 @@ describe Zane::Workspace do
     end
   end
 
-  it "finds the lines that import any of some packages, in every package" do
-    with_project(LAYOUT.merge({"bin/viewer/main.zn" => "package viewer;\nimport math$double;\nimport mathExtra;\n",
-                               "test/math/main.zn"  => "package test;\n  import gui as g;\n"})) do |root|
-      Zane::Workspace.find(root).importers(["math", "gui"]).should eq [{"bin/viewer/main.zn", 2}, {"test/math/main.zn", 2}]
+  it "finds the lines that name a shelf of a dependency, in every package" do
+    with_project(LAYOUT.merge({"bin/viewer/main.zn" => "package viewer;\nimport std.math$double;\nimport stdExtra.math;\nimport std;\nexport std.audio;\n",
+                               "test/math/main.zn"  => "package test;\n  import std.gui as g;\n"})) do |root|
+      Zane::Workspace.find(root).importers("std").should eq [{"bin/viewer/main.zn", 2}, {"bin/viewer/main.zn", 5}, {"test/math/main.zn", 2}]
     end
   end
 end
@@ -159,15 +159,15 @@ describe Zane::Layout do
     end
   end
 
-  it "gives each package the keys of packages.md §4.3" do
+  it "gives each package the import paths of packages.md §4.3" do
     with_project(LAYOUT) do |root|
       layout = Zane::Layout.new(root)
-      keys = ->(path : String) { layout.keys(layout.lib?(path).not_nil!).map { |k, l| "#{k}=#{l.path}" } }
+      keys = ->(path : String) { layout.imports(layout.lib?(path).not_nil!).map { |k, l| "#{k}=#{l.path}" } }
       keys.call("gui").should eq ["_shaders=_shaders", "math=math", "opengl=gui.opengl"]
       keys.call("gui.opengl").should eq ["_shaders=_shaders", "math=math"]
       keys.call("math").should eq ["_shaders=_shaders", "gui=gui"]
-      layout.program_keys.map(&.first).should eq ["_shaders", "gui", "math"]
-      layout.test_keys(layout.tests.first).map { |k, l| "#{k}=#{l.path}" }.should eq [
+      layout.program_imports.map(&.first).should eq ["_shaders", "gui", "math"]
+      layout.test_imports(layout.tests.first).map { |k, l| "#{k}=#{l.path}" }.should eq [
         "_shaders=_shaders", "gui=gui", "math=math", "opengl=gui.opengl",
       ]
     end
@@ -281,7 +281,7 @@ describe Zane::Commands do
     end
   end
 
-  it "gives a build whose packages import nothing its first package's own name, so it is held to its keys" do
+  it "gives a build whose packages import nothing its first package's own name, so it is held to its imports" do
     with_project do |root, log|
       zane(Zane::Commands::Check, [] of String, root).should eq({0, "", ""})
       logged(log).should eq ["--check --root --package demo=#{root / "bin" / "demo"} --import demo:demo=demo"]
