@@ -270,8 +270,7 @@ module Zane::Commands
     end
 
     # A program reaches the console only through a capability parameter of its
-    # entry point (spec effects.md §6.1). The text is a `@primitives$String`,
-    # the type the console's `print` takes.
+    # entry point (spec effects.md §6.1).
     private def application_source(name : String) : String
       <<-ZANE
         package #{name};
@@ -279,7 +278,7 @@ module Zane::Commands
         import core$;
 
         Unit main(console @capabilities$Console) {
-        \tconsole!print(@primitives$String("hello world"));
+        \tconsole!print("hello world");
         \treturn Unit();
         }
 
@@ -312,7 +311,7 @@ module Zane::Commands
         \tif(#{name}$double(Int(21)) ~= 42) {
         \t\tabort @primitives$String("double(21) is not 42");
         \t}
-        \tconsole!print(@primitives$String("ok"));
+        \tconsole!print("ok");
         \treturn Unit();
         }
 

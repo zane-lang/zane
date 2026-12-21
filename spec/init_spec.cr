@@ -201,7 +201,7 @@ describe Zane::Commands::Init do
       source = File.read(root / "bin" / "myApp" / "main.zn")
       source.should start_with "package myApp;\n\nimport core$;\n"
       source.should contain "Unit main(console @capabilities$Console) {"
-      source.should contain %(console!print(@primitives$String("hello world"));)
+      source.should contain %(console!print("hello world");)
       source.should_not contain "@program$"
       Dir.exists?(root / "test").should be_false
       File.read(root / ".gitignore").should eq "out/\ncompile_commands.json\n"
