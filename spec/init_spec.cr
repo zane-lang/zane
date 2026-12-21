@@ -200,9 +200,9 @@ describe Zane::Commands::Init do
 
       source = File.read(root / "bin" / "myApp" / "main.zn")
       source.should start_with "package myApp;\n\nimport core$;\n"
-      source.should contain "console Console(@program$console);"
-      source.should contain %(console!print("hello world");)
-      source.should_not contain "@primitives$"
+      source.should contain "Unit main(console @capabilities$Console) {"
+      source.should contain %(console!print(@primitives$String("hello world"));)
+      source.should_not contain "@program$"
       Dir.exists?(root / "test").should be_false
       File.read(root / ".gitignore").should eq "out/\ncompile_commands.json\n"
       File.exists?(root / ".git").should be_false
@@ -218,7 +218,9 @@ describe Zane::Commands::Init do
       read_coda(root / "zane-lock.coda")["resolutions"].should eq({"columns" => ["url", "commit"], "rows" => {} of String => Hash(String, String)})
       source = File.read(root / "bin" / "app" / "main.zn")
       source.should_not contain "import core$;"
-      source.should contain "@primitives$Unit main() {"
+      source.should contain "@primitives$Unit main(console @capabilities$Console) {"
+      source.should contain "console!print(text);"
+      source.should_not contain "@program$"
     end
   end
 
@@ -362,6 +364,8 @@ describe Zane::Commands::Init do
       test.should start_with "package test;\n\nimport core$;\nimport geometry;\n"
       test.should contain "if(geometry$double(Int(21)) ~= 42) {"
       test.should contain %(abort @primitives$String("double(21) is not 42");)
+      test.should contain "Unit?@primitives$String main(console @capabilities$Console) {"
+      test.should_not contain "@program$"
     end
   end
 
@@ -372,9 +376,11 @@ describe Zane::Commands::Init do
       library.should contain "@primitives$I64 double(n @primitives$I64) => @operators$add(n, n);"
       test = File.read(tmp / "geo" / "test" / "geometry" / "main.zn")
       test.should start_with "package test;\n\nimport geometry;\n"
-      test.should contain "check(@operators$equal(geometry$double(I64(21)), I64(42)));"
+      test.should contain "Unit main(console @capabilities$Console) {"
+      test.should contain "ok Bool = @operators$equal(geometry$double(I64(21)), I64(42));"
       test.should contain "@controlflow$branch(@operators$not(ok), {"
       test.should contain %(passed String.escaped("ok\\n");)
+      test.should_not contain "@program$"
     end
   end
 
