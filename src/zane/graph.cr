@@ -359,12 +359,12 @@ module Zane
       file.basename.ends_with?(HASHES)
     end
 
-    # Whether `objects` compiles a dependency for the program it links into,
+    # Whether `objects` compiles a dependency for the program or plugin it links into,
     # for *target*: one comes from source or a path, or is a release whose
     # prebuilt objects read the build's arguments, or that a plugin links,
     # *library*, and no remapping moves what its object names. *packages* are
-    # those the program reaches.
-    def compiled_for_program?(target : String, compiler : Compiler, packages : Set(String), library : Bool = false) : Bool
+    # those the build reaches.
+    def compiled_for_build?(target : String, compiler : Compiler, packages : Set(String), library : Bool = false) : Bool
       @chosen.empty? && linked.any? do |p|
         !reached(p, packages).empty? && (library || !p.from.release? || prebuilt(p, target, compiler).nil?)
       end
@@ -403,7 +403,7 @@ module Zane
       end
     end
 
-    # The objects for *target* that a program links: each release's
+    # The objects for *target* that a program or a plugin links: for a program, each release's
     # objects, fetched, verified and rewritten (§13 steps 6 to 8), and each
     # `source` and path dependency compiled on its own with its stamp (§12).
     # When remapping displaced a version, each object's references to it

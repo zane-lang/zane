@@ -40,8 +40,11 @@ module Zane
   #                             write back into one set of places, the hash
   #                             of their file (compiler docs/design/
   #                             lowering.md §9, "Snapshots")
+  #   build-from-source/<slot>.library/, <slot>.library.coda
+  #                             either of these laid out for a plugin's
+  #                             dynamic library
   #   build-from-source/<slot>.only-<packages>/, <slot>.only-<packages>.coda
-  #                             either of these with some of the project's
+  #                             any of these with some of the project's
   #                             library packages left out: the hash of the
   #                             names of those it holds, which the record
   #                             lists

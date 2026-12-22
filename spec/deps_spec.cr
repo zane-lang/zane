@@ -526,6 +526,25 @@ describe Zane::Commands::Add do
     end
   end
 
+  it "fetches a plugin's dependencies compiled for a dynamic library, and no archive for them" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      ENV["FAKE_ROOT_KIND"] = "1"
+      ENV["FAKE_NO_WRITE_BACKS"] = "1"
+      FileUtils.rm_rf(project / "bin")
+      FileUtils.rm_rf(project / "lib")
+      Dir.mkdir_p(project / "bin" / "plug")
+      File.write(project / "bin" / "plug" / "plug.zn", "package plug;\n\nexport tool[app$App];\n")
+      File.write(log, "")
+      zane(["fetch"], project)[1].should contain "Fetched 1 package for"
+      File.read_lines(log).select(&.starts_with?("--no-root --object")).map(&.includes?("--for-library")).should eq [true]
+      Dir.exists?(entry("math", "v1.0") / "build").should be_false
+      zane(["build", "plug"], project)[0].should eq 0
+      File.read_lines(log).count(&.starts_with?("--no-root --object")).should eq 1
+    end
+  end
+
   it "fetches a dependency compiled with the arguments a later build reuses" do
     with_registry do |registry, project, log|
       ENV["FAKE_ZANEC_ARGUMENTS"] = "1"
@@ -721,7 +740,7 @@ describe Zane::Commands::Add do
     with_registry do |registry, project|
       registry.publish("bare", "v1.0", artifacts: false)
       before = File.read(project / "zane.coda")
-      expect_raises(Zane::UserError, "publishes no prebuilt objects: it has no zane-artifacts.coda, so no build could link it. To compile it here, run `zane add #{registry.url("bare")} --from-source --as bare`") do
+      expect_raises(Zane::UserError, "publishes no prebuilt objects: it has no zane-artifacts.coda, so no program could link it. To compile it here, run `zane add #{registry.url("bare")} --from-source --as bare`") do
         zane(["add", registry.url("bare")], project)
       end
       expect_raises(Zane::UserError, "--from-source --as tools --test`") { zane(["add", registry.url("bare"), "--test", "--as", "tools"], project) }

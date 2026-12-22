@@ -317,7 +317,7 @@ module Zane::Commands
     # run, when *g* compiles no dependency for the program. The file is
     # removed once the block, which compiles them, is done.
     private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, plugin : Bool = false, & : Path? -> T) : T forall T
-      return yield nil unless g.compiled_for_program?(target, compiler, Reached.packages(flags), plugin)
+      return yield nil unless g.compiled_for_build?(target, compiler, Reached.packages(flags), plugin)
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
