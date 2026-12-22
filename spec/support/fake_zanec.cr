@@ -1,3 +1,4 @@
+require "../../src/zane/compiler"
 require "json"
 require "../../src/zane/sha256"
 require "../../src/zane/target"
@@ -55,7 +56,7 @@ require "../../src/zane/target"
 # SHA-256, URL and package.
 def url_rows : Array({String, String, String})
   target = ARGV.index("--target").try { |i| ARGV[i + 1] } || Zane::Target::HOST
-  packages = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=', 2) }.to_a
+  packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_a
   packages.flat_map do |(id, dir)|
     settings = File.join(dir, "c.coda")
     next [] of {String, String, String} unless File.file?(settings)
@@ -77,8 +78,8 @@ end
 # The packages this run reaches, by name, from the root, or with `--no-root`
 # from every package of the first package's project.
 def reached : Array(String)
-  packages = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=', 2) }.to_h { |(id, dir)| {id, dir} }
-  imports = ARGV.each_cons_pair.select { |flag, _| flag == "--import" }.map(&.[1]).to_a
+  packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_h { |(id, dir)| {id, dir} }
+  imports = Zane::Compiler.values(ARGV, "--import")
   stamp = packages.first_key.rpartition('%')[0]
   found = ARGV.includes?("--no-root") ? packages.keys.select { |id| id.rpartition('%')[0] == stamp } : [packages.first_key]
   found.each do |id|
@@ -185,7 +186,7 @@ elsif ARGV.includes?("--package")
     end
   end
   if i = ARGV.index("--compile-commands")
-    dirs = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=').last }
+    dirs = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=').last }
     entries = dirs.flat_map do |dir|
       Dir.children(dir).select(&.ends_with?(".c")).sort.map do |c|
         file = File.join(dir, c)

@@ -15,31 +15,21 @@ module Zane
 
     # The packages that the `--package` flags of *flags* name.
     def self.packages(flags : Array(String)) : Set(String)
-      flags.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.partition('=')[0] }.to_set
+      Compiler.values(flags, "--package").map(&.partition('=')[0]).to_set
     end
 
     # *flags* without the `--package` of each package outside *packages*, and
     # without the `--import`s that such a package makes or names.
     def self.only(flags : Array(String), packages : Set(String)) : Array(String)
-      kept = [] of String
-      i = 0
-      while i < flags.size
-        flag, value = flags[i], flags[i + 1]?
-        case flag
-        when "--package"
-          kept.push(flag, value) if value && packages.includes?(value.partition('=')[0])
-          i += 2
-        when "--import"
-          if value && packages.includes?(value.partition(':')[0]) && packages.includes?(value.rpartition('=')[2])
-            kept.push(flag, value)
-          end
-          i += 2
-        else
-          kept << flag
-          i += 1
-        end
+      Compiler.parts(flags).flat_map do |flag, value|
+        next [flag] unless value
+        kept = case flag
+               when "--package" then packages.includes?(value.partition('=')[0])
+               when "--import"  then packages.includes?(value.partition(':')[0]) && packages.includes?(value.rpartition('=')[2])
+               else                  true
+               end
+        kept ? [flag, value] : [] of String
       end
-      kept
     end
 
     # A build's *flags* with only the packages it reaches. They stay as they
@@ -66,8 +56,9 @@ module Zane
 
     # What of *flags* the compiler needs to list the packages.
     private def asked(flags : Array(String)) : Array(String)
-      asked = [flags.includes?("--no-root") ? "--no-root" : "--root"]
-      flags.each_cons_pair { |flag, value| asked.push(flag, value) if flag.in?("--package", "--import") }
+      parts = Compiler.parts(flags)
+      asked = [parts.any? { |flag, _| flag == "--no-root" } ? "--no-root" : "--root"]
+      parts.each { |flag, value| asked.push(flag, value) if value && flag.in?("--package", "--import") }
       asked
     end
 

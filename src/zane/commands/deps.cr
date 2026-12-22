@@ -470,9 +470,16 @@ module Zane::Commands
     # The packages that any of the project's builds reaches are fetched: its
     # library packages', each program's and each test's, so its tests too can
     # then be built offline. So are the C archives those packages name by URL.
+    # A build whose packages the compiler cannot list is checked instead, so
+    # the user sees the error, and nothing is fetched.
     def run : Int32
       targets = @targets.empty? ? [Target::HOST] : @targets
-      builds = checked_flags.map { |_, flags| narrow(flags) }
+      builds = checked_flags.map do |what, flags|
+        narrow(flags).tap do |narrowed|
+          status = check_unlisted(what, narrowed)
+          return status unless status == 0
+        end
+      end
       packages = builds.reduce(Set(String).new) { |all, flags| all | Reached.packages(flags) }
       targets.each do |target|
         test_graph.objects(target, compiler, packages, arguments: @build_arguments)

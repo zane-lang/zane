@@ -1910,6 +1910,20 @@ describe Zane::Reached do
     end
   end
 
+  it "keeps a build argument that is spelled like an option" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      File.delete?(log)
+      zane(["build", "--build-argument", "--package", "--build-argument", "--import"], project)[0].should eq 0
+      arguments = "--build-argument --package --build-argument --import"
+      lines = File.read_lines(log)
+      lines.find!(&.includes?("--object")).should match /#{arguments}.* --optimize|--optimize .*#{arguments}/
+      lines.find!(&.starts_with?("--build ")).should contain "#{arguments} --package app="
+      registry.fetched.should be_empty
+    end
+  end
+
   it "leaves a dependency the program reaches no package of alone" do
     with_registry do |registry, project, log|
       ENV["FAKE_REACHED"] = "1"
@@ -1942,7 +1956,7 @@ describe Zane::Reached do
       add_toolkit(registry, project)
       File.write(project / "bin" / "app" / "main.zn", "package app;\n\nimport toolkit.toolkit;\nsyntax error\n")
       File.delete?(log)
-      [["build"], ["run"], ["check"]].each do |command|
+      [["build"], ["run"], ["check"], ["fetch"]].each do |command|
         status, _, error = zane(command, project)
         status.should eq 1
         error.scan("has a syntax error").size.should eq 1

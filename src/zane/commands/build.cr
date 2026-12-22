@@ -210,7 +210,7 @@ module Zane::Commands
     # A build's *flags* with only the packages it reaches (spec ffi.md §2.4).
     private def narrow(flags : Array(String)) : Array(String)
       narrowed = @reached.narrow(flags) { compiler }
-      id = flags[flags.index!("--package") + 1].partition('=')[0]
+      id = Compiler.values(flags, "--package").first.partition('=')[0]
       import_limited(narrowed, id, id.rpartition('.')[2])
     end
 
@@ -220,7 +220,7 @@ module Zane::Commands
     # with the package *id* given its own name *name* to import, so the rule
     # still holds.
     private def import_limited(flags : Array(String), id : String, name : String) : Array(String)
-      flags.includes?("--import") ? flags : flags + ["--import", "#{id}:#{name}=#{id}"]
+      Compiler.values(flags, "--import").any? ? flags : flags + ["--import", "#{id}:#{name}=#{id}"]
     end
 
     # Builds *flags* optimized for *target*, the host when nil, into *path*,
