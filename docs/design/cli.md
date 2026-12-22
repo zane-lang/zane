@@ -450,7 +450,11 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   out is kept in a directory whose name also ends in `.only-<packages>`, the
   first 16 digits of the SHA-256 of the names it holds, and its record keeps
   those names. A program that starts to use another package of the dependency
-  therefore compiles an object of its own. When the compiler cannot write the
+  therefore compiles an object of its own. A plugin package links objects laid out for a dynamic
+  library (`--for-library`, §5), and a release's prebuilt objects are laid out
+  for programs, so `zane` compiles each dependency of a plugin from its
+  checkout, a release's too, into a directory whose name holds `.library`
+  after the target and the places, with `library yes` in its record. When the compiler cannot write the
   file, as for a program the compiler refuses, and while remapping moves what the
   objects name, which those places do not follow, a dependency is compiled
   for any program, into `build-from-source/<target>/`. A path dependency is compiled the same way on every build, but
@@ -623,6 +627,10 @@ which only `zane` reads off the directories, so the contract is:
 - **`--library OUT`**, in place of `--build OUT` for a plugin package, whose
   root declares no `main`: the dynamic library a host loads. It takes the
   same flags as an optimized `--build`.
+- **`--for-library`**, given with `--no-root --object OUT` to each dependency
+  of a plugin package, lays the object out for a dynamic library, which
+  stores references and lists differently from a program. The compiler
+  refuses to link an object laid out for the other kind of build.
 - **`--root-kind OUT`**, given `--root` and the root's own `--package`, writes
   `program` to `OUT` when that package declares `main`, or else `plugin`. It
   reads the package's Zane files alone. With a compiler that refuses the flag,

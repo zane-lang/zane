@@ -258,7 +258,7 @@ module Zane::Commands
       args.push("--target", target) if target
       args << "--optimize"
       flags = with_archives(flags, target)
-      links = with_write_backs(flags, path, g, target || Target::HOST) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments) }
+      links = with_write_backs(flags, path, g, target || Target::HOST, plugin) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments, library: plugin) }
       summary = "Compiled #{what}, optimized"
       summary += ", with its dependencies' code compiled from source to inline it" unless g.linked.empty?
       Progress.current.run("Compiling #{what}, optimized", summary, @output, diagnostics) do |output, error|
@@ -316,8 +316,8 @@ module Zane::Commands
     # dependencies are then compiled for any program. Nil too, and nothing
     # run, when *g* compiles no dependency for the program. The file is
     # removed once the block, which compiles them, is done.
-    private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, & : Path? -> T) : T forall T
-      return yield nil unless g.compiled_for_program?(target, compiler, Reached.packages(flags))
+    private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, plugin : Bool = false, & : Path? -> T) : T forall T
+      return yield nil unless g.compiled_for_program?(target, compiler, Reached.packages(flags), plugin)
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
