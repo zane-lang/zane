@@ -139,7 +139,7 @@ private class Registry
   end
 end
 
-DEPS_ENV = %w(ZANE_COMPILER FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_ZANEC_C GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ZANEC_ARGUMENTS FAKE_NO_URL_ARCHIVES)
+DEPS_ENV = %w(FAKE_REACHED ZANE_COMPILER FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_ZANEC_C GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ZANEC_ARGUMENTS FAKE_NO_URL_ARCHIVES)
 
 private def with_registry(&)
   base = Path[File.join(Dir.tempdir, "zane-spec-deps-#{Random::Secure.hex(6)}")]
@@ -1831,6 +1831,152 @@ describe Zane::CArchives do
       File.exists?(c_archive_path("for all")).should be_true
       zane(["cache", "clean"], project)[0].should eq 0
       Dir.exists?(Zane::Home.archives).should be_false
+    end
+  end
+end
+
+# Publishes `toolkit`, whose package `toolkit` names a C archive by URL and
+# whose package `gui` names none, and adds it to *project* from source.
+private def add_toolkit(registry : Registry, project : Path) : Nil
+  ENV["FAKE_REACHED"] = "1"
+  registry.publish("toolkit", "v1.0", also: ["gui"], artifacts: false,
+    c: c_settings(registry.c_archive("gpu", "the GPU library")))
+  zane(["add", registry.url("toolkit"), "--from-source"], project)[0].should eq 0
+end
+
+private def app_imports(project : Path, *paths : String) : Nil
+  File.write(project / "bin" / "app" / "main.zn", "package app;\n\n#{paths.map { |path| "import #{path};\n" }.join}")
+end
+
+# The names of the packages a logged compiler run was given.
+private def given(line : String) : Array(String)
+  line.split.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.partition('=')[0].rpartition('%')[2] }.to_a
+end
+
+describe Zane::Reached do
+  it "builds, compiles and downloads only what the program reaches, and more once it reaches more" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      File.delete?(log)
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.should be_empty
+      lines = File.read_lines(log)
+      given(lines.find!(&.includes?("--object"))).should eq ["gui"]
+      given(lines.find!(&.starts_with?("--build"))).should eq ["app", "gui"]
+      lines.any?(&.includes?("--archives")).should be_false
+
+      app_imports(project, "toolkit.gui", "toolkit.toolkit$")
+      File.delete(log)
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.should eq ["https://c.example.com/gpu.a"]
+      lines = File.read_lines(log)
+      given(lines.find!(&.includes?("--object"))).sort.should eq ["gui", "toolkit"]
+      lines.find!(&.starts_with?("--build")).should contain "--archives #{Zane::Home.archives}"
+
+      # Each set of packages keeps an object of its own.
+      app_imports(project, "toolkit.gui")
+      File.delete(log)
+      zane(["build"], project)[0].should eq 0
+      File.read_lines(log).any?(&.includes?("--object")).should be_false
+      slots = Dir.children(entry("toolkit", "v1.0") / "build-from-source").select { |n| !n.ends_with?(".coda") }
+      slots.sort.should eq [for_program, "#{for_program}.only-#{Zane::SHA256.hexdigest("gui")[0, 16]}"]
+    end
+  end
+
+  it "checks, runs, tests and inspects a build without the packages it does not reach" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      Dir.mkdir_p(project / "test" / "smoke")
+      File.write(project / "test" / "smoke" / "main.zn", "package main;\n\nimport toolkit.gui;\n")
+      File.delete?(log)
+      [["check"], ["run"], ["test"], ["inspect", "ll"]].each { |command| zane(command, project)[0].should eq 0 }
+      runs = File.read_lines(log).reject(&.starts_with?("--reached "))
+      runs.count { |line| given(line).includes?("toolkit") }.should eq 0
+      registry.fetched.should be_empty
+    end
+  end
+
+  it "gives a compiler released before `--reached` every package" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      ENV.delete("FAKE_REACHED")
+      app_imports(project, "toolkit.gui")
+      File.delete?(log)
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.should eq ["https://c.example.com/gpu.a"]
+      given(File.read_lines(log).find!(&.starts_with?("--build"))).sort.should eq ["app", "gui", "toolkit"]
+    end
+  end
+
+  it "leaves a dependency the program reaches no package of alone" do
+    with_registry do |registry, project, log|
+      ENV["FAKE_REACHED"] = "1"
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      File.delete?(log)
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.should be_empty
+      File.read_lines(log).last.should_not contain "--link"
+      zane(["fetch"], project)[1].should contain "Fetched 0 packages for"
+      app_imports(project, "math.math")
+      zane(["fetch"], project)[1].should contain "Fetched 1 package for"
+    end
+  end
+
+  it "compiles a path dependency's reached packages alone" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      zane(["dev", "toolkit", (registry.dir / "toolkit").to_s], project)[0].should eq 0
+      File.delete?(log)
+      zane(["build"], project)[0].should eq 0
+      given(File.read_lines(log).find!(&.includes?("--object"))).should eq ["gui"]
+      registry.fetched.should be_empty
+    end
+  end
+
+  it "reports a file it cannot read before it downloads or compiles anything" do
+    with_registry do |registry, project, log|
+      add_toolkit(registry, project)
+      File.write(project / "bin" / "app" / "main.zn", "package app;\n\nimport toolkit.toolkit;\nsyntax error\n")
+      File.delete?(log)
+      [["build"], ["run"], ["check"]].each do |command|
+        status, _, error = zane(command, project)
+        status.should eq 1
+        error.scan("has a syntax error").size.should eq 1
+      end
+      registry.fetched.should be_empty
+      File.read_lines(log).map(&.split.first).uniq!.should eq ["--reached", "--check"]
+    end
+  end
+
+  it "fetches what any of the project's builds reaches, so each then runs offline" do
+    with_registry do |registry, project|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      zane(["fetch"], project)[0].should eq 0
+      registry.fetched.should be_empty
+
+      Dir.mkdir_p(project / "test" / "window")
+      File.write(project / "test" / "window" / "main.zn", "package main;\n\nimport toolkit.toolkit;\n")
+      zane(["fetch"], project)[0].should eq 0
+      registry.fetched.should eq ["https://c.example.com/gpu.a"]
+      registry.downloads.clear
+      zane(["build"], project)[0].should eq 0
+      zane(["test"], project)[0].should eq 0
+    end
+  end
+
+  it "gives an editor's server every package, and downloads only what the build reaches" do
+    with_registry do |registry, project|
+      add_toolkit(registry, project)
+      app_imports(project, "toolkit.gui")
+      _, output, _ = zane(["builds"], project)
+      flags = JSON.parse(output)["builds"][0]["flags"].as_a.map(&.as_s)
+      given(flags.join(' ')).sort.should eq ["app", "gui", "toolkit"]
+      registry.fetched.should be_empty
     end
   end
 end

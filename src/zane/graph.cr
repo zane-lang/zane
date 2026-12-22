@@ -9,6 +9,7 @@ require "./layout"
 require "./manifest"
 require "./package_url"
 require "./progress"
+require "./reached"
 require "./sha256"
 require "./remap"
 require "./target"
@@ -108,7 +109,7 @@ module Zane
     # dependency's own `test-deps` never do. *archives* provides the C archives
     # that a dependency compiled here names by URL.
     def initialize(@workspace : Workspace, @layout : Layout, @packages_dir : Path = Home.packages, @test : Bool = false,
-                   @archives : CArchives = CArchives.new)
+                   @archives : CArchives = CArchives.new, @reached : Reached = Reached.new)
       manifest = @workspace.manifest
       top = @test ? manifest.all_deps : manifest.deps
       top.each do |dep|
@@ -361,9 +362,16 @@ module Zane
     # Whether `objects` compiles a dependency for the program it links into,
     # for *target*: one comes from source or a path, or is a release whose
     # prebuilt objects read the build's arguments, and no remapping moves
-    # what its object names.
-    def compiled_for_program?(target : String, compiler : Compiler) : Bool
-      @chosen.empty? && linked.any? { |p| !p.from.release? || prebuilt(p, target, compiler).nil? }
+    # what its object names. *packages* are those the program reaches.
+    def compiled_for_program?(target : String, compiler : Compiler, packages : Set(String)) : Bool
+      @chosen.empty? && linked.any? do |p|
+        !reached(p, packages).empty? && (!p.from.release? || prebuilt(p, target, compiler).nil?)
+      end
+    end
+
+    # The library packages of *package* that are among *packages*.
+    private def reached(package : Package, packages : Set(String)) : Array(Layout::Lib)
+      package.layout.libs.select { |l| packages.includes?(package.id(l)) }
     end
 
     # *package*'s prebuilt objects for *target*, fetched once, or nil when
@@ -381,11 +389,11 @@ module Zane
 
     # The compiler's flags for *target*'s objects: `--link` for each, and,
     # when *hashes*, `--c-hashes` for each file of C module hashes beside
-    # them, which only an optimized build reads (F13). *write_backs* and
-    # *arguments* are what `objects` takes.
-    def link_flags(target : String, compiler : Compiler, hashes : Bool, write_backs : Path? = nil,
+    # them, which only an optimized build reads (F13). *packages*,
+    # *write_backs* and *arguments* are what `objects` takes.
+    def link_flags(target : String, compiler : Compiler, packages : Set(String), hashes : Bool, write_backs : Path? = nil,
                    arguments : Array(String) = [] of String) : Array(String)
-      objects(target, compiler, write_backs, arguments).flat_map do |o|
+      objects(target, compiler, packages, write_backs, arguments).flat_map do |o|
         if Graph.hashes?(o)
           hashes ? ["--c-hashes", o.to_s] : [] of String
         else
@@ -422,27 +430,34 @@ module Zane
     # compiled from source instead. The compiler's marker of such a read is
     # not among the objects returned.
     #
+    # *packages* are those the build reaches, as `--package` names them. A
+    # dependency compiled here is compiled with those of its packages alone,
+    # and one the build reaches no package of is neither fetched nor
+    # compiled. A release's objects hold all of its packages, and the
+    # compiler links those of the packages the build reaches.
+    #
     # The progress display shows each step that does work, and the versions
     # whose objects the cache already held, prebuilt or compiled, in one line.
-    def objects(target : String, compiler : Compiler, write_backs : Path? = nil,
+    def objects(target : String, compiler : Compiler, packages : Set(String), write_backs : Path? = nil,
                 arguments : Array(String) = [] of String) : Array(Path)
       progress = Progress.current
       cached = [] of Package
       write_backs = nil unless @chosen.empty?
       places = write_backs.try { |f| SHA256.hexdigest(File.read(f)) }
       objects = linked.flat_map do |p|
-        entry = p.entry
+        libs = reached(p, packages)
+        next [] of Path if libs.empty?
         case p.from
         in .release?
           if found = prebuilt(p, target, compiler)
             files, hit = found
           else
-            files, hit = from_source(p, target, compiler, places, write_backs, arguments)
+            files, hit = from_source(p, libs, target, compiler, places, write_backs, arguments)
           end
           cached << p if hit
           files
         in .source?
-          files, hit = from_source(p, target, compiler, places, write_backs, arguments)
+          files, hit = from_source(p, libs, target, compiler, places, write_backs, arguments)
           cached << p if hit
           files
         in .path?
@@ -452,7 +467,7 @@ module Zane
           FileUtils.rm_rf(dest.parent)
           Dir.mkdir_p(dest.parent)
           progress.step("Compiling #{p.key} from #{p.layout.root} for #{target}")
-          compile(p, target, compiler, dest, write_backs, arguments)
+          compile(p, libs, target, compiler, dest, write_backs, arguments)
           progress.done("Compiled #{p.key} from #{p.layout.root} for #{target}")
           Dir.children(dest.parent).sort.map { |n| dest.parent / n }.select { |f| File.file?(f) }
         end
@@ -465,12 +480,13 @@ module Zane
       @chosen.empty? ? objects : remapped(objects, target, compiler)
     end
 
-    # *package*'s object compiled from its checkout, optimized, and whether
-    # the cache already held it.
-    private def from_source(package : Package, target : String, compiler : Compiler, places : String?,
+    # The object of *package*'s library packages *libs* compiled from its
+    # checkout, optimized, and whether the cache already held it.
+    private def from_source(package : Package, libs : Array(Layout::Lib), target : String, compiler : Compiler, places : String?,
                             write_backs : Path?, arguments : Array(String)) : {Array(Path), Bool}
-      package.entry.not_nil!.compiled(package.commit, target, @workspace.toolchain, places, arguments) do |dest|
-        compile(package, target, compiler, dest, write_backs, arguments, optimize: true)
+      only = libs.map(&.path) unless libs.size == package.layout.libs.size
+      package.entry.not_nil!.compiled(package.commit, target, @workspace.toolchain, places, arguments, only) do |dest|
+        compile(package, libs, target, compiler, dest, write_backs, arguments, optimize: true)
       end
     end
 
@@ -483,8 +499,8 @@ module Zane
       "#{objects} for #{target} from the cache: #{shown.join(", ")}"
     end
 
-    # Compiles *package*'s library packages on their own into the object
-    # *dest*, named with its stamp, against the versions its own manifest
+    # Compiles *package*'s library packages *libs* on their own into the
+    # object *dest*, named with its stamp, against the versions its own manifest
     # pins (compiler docs/design/separate-compilation.md C1, C6), for the
     # program that writes back into the places of *write_backs*, when given,
     # and started with the build's *arguments*.
@@ -492,7 +508,7 @@ module Zane
     # keeps, the object is optimized: the code a program runs wherever it
     # calls the dependency without inlining it. A path dependency, compiled
     # again on every build, is not, so a build stays quick while it changes.
-    private def compile(package : Package, target : String, compiler : Compiler, dest : Path, write_backs : Path?,
+    private def compile(package : Package, libs : Array(Layout::Lib), target : String, compiler : Compiler, dest : Path, write_backs : Path?,
                         arguments : Array(String), optimize : Bool = false) : Nil
       closure = [] of Package
       gather(package, closure)
@@ -501,10 +517,15 @@ module Zane
       args << "--optimize" if optimize
       args.push("--program-write-backs", write_backs.to_s) if write_backs
       args.push("--target", target) unless target == Target::HOST
-      ([package] + closure).each do |p|
+      libs.each { |l| args.push("--package", "#{package.id(l)}=#{l.dir}") }
+      closure.each do |p|
         p.layout.libs.each { |l| args.push("--package", "#{p.id(l)}=#{l.dir}") }
       end
       ([package] + closure).each { |p| args.concat(project_imports(p, dependencies(p), remapped: false)) }
+      # `only` drops the imports of the packages left out of *libs*. The
+      # closure is listed again here, since the program's list names the
+      # chosen versions, and this command the versions the manifest pins.
+      args = @reached.narrow(Reached.only(args, Reached.packages(args))) { compiler }
       args.concat(@archives.flags(args, target) { compiler })
       error = IO::Memory.new
       unless compiler.run(args, error, error) == 0
