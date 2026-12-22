@@ -185,10 +185,14 @@ mirrors no subpackage, and the names a project keeps apart.
 
 Resolves and fetches dependencies
 ([`dependencies.md` §13](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#13-build-flow)),
-then has `zanec` compile and link every program package in `bin/`, or only
-the program you name. Each goes to `out/<target>/<name>`, with
+then has `zanec` compile and link every package in `bin/`, or only
+the one you name. Each goes to `out/<target>/<name>`, with
 `out/host/<name>` when no target is given, and `-o` names the file when one
-program is built. The program is optimized. `T` is a target triple, spelled as `zig cc` reads it,
+package is built. A package that declares no `main` is a plugin package
+([`packages.md` §8.1](https://github.com/zane-lang/spec/blob/main/spec/packages.md#81-a-plugin-package-builds-a-dynamic-library)),
+so `zane` builds it into the dynamic library a host loads, named
+`<name>.so`, or `<name>.dylib` for macOS and `<name>.dll` for Windows. `zane`
+asks the compiler which packages these are (§5). The build is optimized. `T` is a target triple, spelled as `zig cc` reads it,
 such as `x86_64-windows-gnu`
 ([compiler `platforms.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/platforms.md)),
 and defaults to the host, which `zane` names the same way: `x86_64-linux-gnu`,
@@ -234,7 +238,9 @@ still builds the project.
 
 Builds a program package for the host into `out/run/<name>`, then runs it with
 `ARGS` and exits with its status. In a project with several programs, you name
-the program to run. `run` uses the build that gives the program's result
+the program to run. A plugin package (§2.3) is no program to run: `run` leaves
+the project's plugin packages out when it is given no name, and refuses one
+that is named. `run` uses the build that gives the program's result
 soonest, counting the build and the run together: the compiler's tiered build
 ([compiler `tiers.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/tiers.md)).
 `zane` starts the optimized build, tier 1, in the background, builds the
@@ -612,6 +618,13 @@ which only `zane` reads off the directories, so the contract is:
 - **`--check`**, **`--build OUT`**, **`--target T`** and **`--optimize`**.
   `T` is spelled as `zig cc` reads it; the compiler hands LLVM its normal
   form and the C compiler the triple as written.
+- **`--library OUT`**, in place of `--build OUT` for a plugin package, whose
+  root declares no `main`: the dynamic library a host loads. It takes the
+  same flags as an optimized `--build`.
+- **`--root-kind OUT`**, given `--root` and the root's own `--package`, writes
+  `program` to `OUT` when that package declares `main`, or else `plugin`. It
+  reads the package's Zane files alone. With a compiler that refuses the flag,
+  one released before it, `zane` builds every package of `bin/` as a program.
 - **`--build OUT --tiered`** and **`--tier-up OUT`**, the two tiers `run`
   and `test` build at once (§2.4): tier 0, an executable that loads the
   library named by `ZANE_TIER_UP` while it runs, and tier 1, that library.

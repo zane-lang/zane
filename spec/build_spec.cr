@@ -34,7 +34,7 @@ class BrokenIO < IO
   end
 end
 
-PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS)
+PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ROOT_KIND)
 
 # Where tier 1 of a program built into *path* goes (Commands::ProjectCommand#tier_library).
 TIER = {{ flag?(:win32) ? ".dll" : flag?(:darwin) ? ".dylib" : ".so" }}
@@ -404,6 +404,40 @@ describe Zane::Commands do
       expect_raises(Zane::UserError, "bin/nope/ is no program; the programs are demo, tool") do
         zane(Zane::Commands::Build, ["nope"], root)
       end
+    end
+  end
+
+  it "builds a package without `main` into a dynamic library, and runs none" do
+    files = {"bin/app/main.zn" => "package app;\n\nUnit main() {}\n", "bin/plug/plug.zn" => "package plug;\n\nexport tool[app$App];\n"}
+    with_project(files) do |root, log|
+      ENV["FAKE_ROOT_KIND"] = "1"
+      status, output, _ = zane(Zane::Commands::Build, [] of String, root)
+      status.should eq 0
+      output.should contain "plug#{TIER}"
+      File.read(root / "out" / "host" / "plug#{TIER}").should eq "library"
+      app, plug = logged(log)
+      app.should start_with "--build #{root / "out" / "host" / "app#{EXE}"} --optimize --root --package app="
+      plug.should start_with "--library #{root / "out" / "host" / "plug#{TIER}"} --optimize --root --package plug="
+      {"x86_64-windows-gnu" => "plug.dll", "aarch64-macos" => "plug.dylib", "x86_64-linux-gnu" => "plug.so"}.each do |target, name|
+        zane(Zane::Commands::Build, ["plug", "--target", target], root)[0].should eq 0
+        logged(log).last.should start_with "--library #{root / "out" / target / name} --target #{target} "
+      end
+      zane(Zane::Commands::Build, ["plug", "-o", (root / "plug.clap").to_s], root)[0].should eq 0
+      logged(log).last.should start_with "--library #{root / "plug.clap"} "
+      # The project's one program is the one to run, and a plugin is none.
+      status, output, _ = zane(Zane::Commands::Run, [] of String, root)
+      status.should eq 0
+      output.should contain "program ran with []"
+      expect_raises(Zane::UserError, "bin/plug/ is a plugin package, which has no `main` to run; `zane build` makes the dynamic library a host loads") do
+        zane(Zane::Commands::Run, ["plug"], root)
+      end
+    end
+  end
+
+  it "builds every package of bin/ as a program with a compiler that has no --root-kind" do
+    with_project({"bin/plug/plug.zn" => "package plug;\n"}) do |root, log|
+      zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
+      logged(log).last.should start_with "--build #{root / "out" / "host" / "plug#{EXE}"} "
     end
   end
 
