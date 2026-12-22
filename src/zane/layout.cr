@@ -3,7 +3,7 @@ require "./project"
 
 module Zane
   # A project's packages as its directories lay them out: library packages
-  # in `lib/`, each with its subpackages, program packages in `bin/`, and
+  # in `lib/`, each with its subpackages, program and plugin packages in `bin/`, and
   # test packages in `test/` (spec packages.md §2). The compiler reads one
   # directory per package, so only `zane` sees the layout, and `zane` holds it
   # to its rules.
@@ -37,7 +37,9 @@ module Zane
       end
     end
 
-    # A program package: the directory in `bin/` that names it.
+    # A program or plugin package: the directory in `bin/` that names it.
+    # Only the compiler tells the two apart, since a plugin is a package that
+    # declares no `main`.
     record Program, name : String, dir : Path
 
     # A test package: its path under `test/`, joined by `.` like a library

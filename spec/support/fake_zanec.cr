@@ -37,6 +37,11 @@ require "../../src/zane/target"
 #     run that reaches such a file. Unless `FAKE_REACHED` is set, it prints its
 #     usage, logs nothing and exits with 2, as a compiler that has no such
 #     flag does.
+#   - `--root-kind OUT` writes `program` when a `.zn` file of the package holds
+#     ` main(`, or else `plugin`. Unless `FAKE_ROOT_KIND` is set, it prints its
+#     usage, logs nothing and exits with 2, as a compiler that has no such
+#     flag does.
+#   - `--library OUT` writes OUT.
 #   - In any other run but `--compile-commands`, the fake compiler refuses
 #     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
 #     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
@@ -103,6 +108,14 @@ end
 if ARGV.first? == "--reached" && ENV["FAKE_REACHED"]?.nil?
   STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
   exit 2
+elsif ARGV.first? == "--root-kind"
+  if ENV["FAKE_ROOT_KIND"]?.nil?
+    STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
+    exit 2
+  end
+  dir = Zane::Compiler.values(ARGV, "--package").first.split('=', 2).last
+  sources = Dir.children(dir).select(&.ends_with?(".zn")).map { |name| File.read(File.join(dir, name)) }
+  File.write(ARGV[1], sources.any?(&.includes?(" main(")) ? "program\n" : "plugin\n")
 elsif ARGV.first? == "--lsp"
   if ENV["FAKE_NO_LSP"]?
     STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
@@ -173,6 +186,9 @@ elsif ARGV.includes?("--package")
   end
   if i = ARGV.index("--build")
     File.copy(Process.executable_path.not_nil!, ARGV[i + 1])
+  end
+  if i = ARGV.index("--library")
+    File.write(ARGV[i + 1], "library")
   end
   if i = ARGV.index("--object")
     File.write(ARGV[i + 1], "object #{ARGV.join(" ")}")

@@ -19,5 +19,11 @@ module Zane
     def self.windows?(target : String) : Bool
       target.includes?("windows")
     end
+
+    # The extension of a dynamic library for *target*.
+    def self.library_extension(target : String) : String
+      return ".dll" if windows?(target)
+      %w(macos darwin apple).any? { |system| target.includes?(system) } ? ".dylib" : ".so"
+    end
   end
 end

@@ -37,6 +37,8 @@ module Zane::Commands
     @archives = CArchives.new
     @reached = Reached.new
     @build_arguments = [] of String
+    # Which packages of `bin/` are plugins, as the compiler answered.
+    @plugins = {} of Layout::Program => Bool
 
     # *dir* is where the command runs from, and *toolchains* where compilers
     # are installed; tests change both.
@@ -96,6 +98,24 @@ module Zane::Commands
       @layout ||= workspace.layout
     end
 
+    # Whether *program* is a plugin package, one that declares no `main`, which
+    # builds into a dynamic library that a host loads (spec packages.md §8.1).
+    # `zane` builds a package as a program when the compiler cannot parse one of
+    # its files, or was released before `--root-kind`, and that build reports
+    # any error.
+    private def plugin?(program : Layout::Program) : Bool
+      @plugins.put_if_absent(program) do
+        file = File.tempname("zane-root-kind", ".txt")
+        begin
+          quiet = IO::Memory.new
+          flags = ["--root-kind", file, "--root", "--package", "#{program.name}=#{program.dir}"]
+          compiler.run(flags, quiet, quiet) == 0 && File.read(file).strip == "plugin"
+        ensure
+          File.delete?(file)
+        end
+      end
+    end
+
     # The packages the project depends on, their sources fetched.
     private def graph : Graph
       @graph ||= Graph.new(workspace, layout, archives: @archives, reached: @reached).tap { |g| Commands.report(g, @error) }
@@ -149,7 +169,7 @@ module Zane::Commands
       flags
     end
 
-    # A program's build: the program package first, the root, with the
+    # A program's or plugin's build: its package first, the root, with the
     # project's top-level library packages and its dependencies' public
     # shelves to import, started with the build's arguments. The
     # dependencies are compiled with them too, since an exported lambda has
@@ -224,17 +244,17 @@ module Zane::Commands
     end
 
     # Builds *flags* optimized for *target*, the host when nil, into *path*,
-    # linking *g*'s objects, and returns the compiler's exit status. *what*
-    # names the package built, such as `bin/app/`. An optimized build also
+    # a dynamic library when *plugin*, linking *g*'s objects, and returns the
+    # compiler's exit status. *what* names the package built, such as `bin/app/`. An optimized build also
     # compiles the dependencies' code it reaches from their source, to inline
     # it (compiler docs/design/separate-compilation.md C12), and the build's
     # step reports this.
-    private def build(what : String, flags : Array(String), g : Graph, target : String?, path : Path) : Int32
+    private def build(what : String, flags : Array(String), g : Graph, target : String?, path : Path, plugin : Bool) : Int32
       flags = narrow(flags)
       status = check_unlisted(what, flags)
       return status unless status == 0
       Dir.mkdir_p(path.parent)
-      args = ["--build", path.to_s]
+      args = [plugin ? "--library" : "--build", path.to_s]
       args.push("--target", target) if target
       args << "--optimize"
       flags = with_archives(flags, target)
@@ -316,8 +336,7 @@ module Zane::Commands
     # first, so the program never loads a library of another build, or
     # one a stopped build left half made.
     private def tier_library(path : Path) : Path
-      extension = {% if flag?(:win32) %} ".dll" {% elsif flag?(:darwin) %} ".dylib" {% else %} ".so" {% end %}
-      library = path.parent / "#{path.basename(".exe")}.tier1#{extension}"
+      library = path.parent / "#{path.basename(".exe")}.tier1#{Target.library_extension(Target::HOST)}"
       [library, Path["#{library}.partial"]].each { |f| File.delete?(f) }
       FileUtils.rm_rf(Path["#{library}.work"])
       library
@@ -328,6 +347,12 @@ module Zane::Commands
     private def output_in(dir : String, name : String, target : String?) : Path
       windows = Target.windows?(target || Target::HOST)
       workspace.out_dir / dir / (windows ? "#{name}.exe" : name)
+    end
+
+    # The dynamic library's file in `out/<dir>/` for the plugin package *name*,
+    # with the extension of *target* (the host when nil).
+    private def library_in(dir : String, name : String, target : String?) : Path
+      workspace.out_dir / dir / "#{name}#{Target.library_extension(target || Target::HOST)}"
     end
 
     # The program packages *name* picks: the program it names, or every program.
@@ -427,8 +452,9 @@ module Zane::Commands
     end
   end
 
-  # `zane build [PROGRAM] [--target T] [-o OUT] [--build-argument A ...]` (§2.3): every program
-  # package, or only the program you name.
+  # `zane build [PROGRAM] [--target T] [-o OUT] [--build-argument A ...]` (§2.3): every package
+  # of `bin/`, or only the package you name, a program into an executable and a
+  # plugin into a dynamic library.
   class Build < ProjectCommand
     @target : String? = nil
     @path : Path? = nil
@@ -455,8 +481,10 @@ module Zane::Commands
         raise UserError.new("-o names one file, and the project has #{chosen.size} programs; name the one to build")
       end
       chosen.each do |program|
-        path = @path || output_in(@target || "host", program.name, @target)
-        status = build("bin/#{program.name}/", program_build(program), graph, @target, path)
+        plugin = plugin?(program)
+        dir = @target || "host"
+        path = @path || (plugin ? library_in(dir, program.name, @target) : output_in(dir, program.name, @target))
+        status = build("bin/#{program.name}/", program_build(program), graph, @target, path, plugin)
         return status unless status == 0
         @output.puts "Built #{shown(path)}"
       end
@@ -494,12 +522,20 @@ module Zane::Commands
     end
 
     def run : Int32
-      chosen = programs(@program)
+      chosen = runnable
       if chosen.size > 1
         raise UserError.new("the project has #{chosen.size} programs, #{chosen.map(&.name).join(", ")}; name the one to run")
       end
       program = chosen.first
       build_and_run("bin/#{program.name}/", program_build(program), graph, output_in("run", program.name, nil), @program_args)
+    end
+
+    # The packages the command could run: the package named, or every package of
+    # `bin/`, without the plugin packages, which only a host runs.
+    private def runnable : Array(Layout::Program)
+      plugins, runnable = programs(@program).partition { |p| plugin?(p) }
+      return runnable unless runnable.empty?
+      raise UserError.new("#{plugins.map { |p| "bin/#{p.name}/" }.join(", ")} #{plugins.size == 1 ? "is a plugin package, which has" : "are plugin packages, which have"} no `main` to run; `zane build` makes the dynamic library a host loads")
     end
   end
 

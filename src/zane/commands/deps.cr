@@ -468,7 +468,7 @@ module Zane::Commands
     end
 
     # The packages that any of the project's builds reaches are fetched: its
-    # library packages', each program's and each test's, so its tests too can
+    # library packages', each `bin/` package's and each test's, so its tests too can
     # then be built offline. So are the C archives those packages name by URL.
     # A build whose packages the compiler cannot list is checked instead, so
     # the user sees the error, and nothing is fetched.

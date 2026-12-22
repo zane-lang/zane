@@ -16,7 +16,8 @@ module Zane::CLI
 
       init [dir]             create a project in dir, or in the current directory
       check                  check the project without building it
-      build [program]        build every program in bin/, or the one named, into out/
+      build [program]        build every program and plugin in bin/, or the one named,
+                             into out/
       run [program]          build a program, then run it
       test [test]            build and run every test package in test/, or the one named;
                              build, run and test take --build-argument ARGUMENT, any
