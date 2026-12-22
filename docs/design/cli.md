@@ -192,9 +192,9 @@ package is built. A package that declares no `main` is a plugin package
 ([`packages.md` §8.1](https://github.com/zane-lang/spec/blob/main/spec/packages.md#81-a-plugin-package-builds-a-dynamic-library)),
 so `zane` builds it into the dynamic library a host loads, named
 `<name>.so`, or `<name>.dylib` for macOS and `<name>.dll` for Windows. `zane`
-asks the compiler which packages these are (§5). A compiler pinned from before
-`--root-kind` (§5) builds no plugin package: it refuses the package for its
-missing `main`. The build is optimized. `T`
+asks the compiler which packages these are (§5). With a pinned compiler
+from before `--root-kind` (§5), `zane` builds a plugin package as a program,
+and that build fails for the missing `main`. The build is optimized. `T`
 is a target triple, spelled as `zig cc` reads it, such as `x86_64-windows-gnu`
 ([compiler `platforms.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/platforms.md)),
 and defaults to the host, which `zane` names the same way: `x86_64-linux-gnu`,
