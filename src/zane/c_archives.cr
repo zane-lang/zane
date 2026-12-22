@@ -67,8 +67,7 @@ module Zane
     # archive by URL, by the name `--package` gives the package.
     private def packages(flags : Array(String)) : Hash(String, String)
       found = {} of String => String
-      flags.each_cons_pair do |flag, value|
-        next unless flag == "--package"
+      Compiler.values(flags, "--package").each do |value|
         id, _, dir = value.partition('=')
         settings = Path[dir] / "c.coda"
         found[id] = dir if File.file?(settings) && File.read(settings).includes?(MARK)

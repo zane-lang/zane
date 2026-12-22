@@ -40,6 +40,11 @@ module Zane
   #                             write back into one set of places, the hash
   #                             of their file (compiler docs/design/
   #                             lowering.md §9, "Snapshots")
+  #   build-from-source/<slot>.only-<packages>/, <slot>.only-<packages>.coda
+  #                             either of these with some of the project's
+  #                             library packages left out: the hash of the
+  #                             names of those it holds, which the record
+  #                             lists
   # ```
   #
   # Each part is made beside where it goes and renamed into place once it is
@@ -192,18 +197,23 @@ module Zane
     # calls read the build's arguments is reused only for the same
     # *arguments*, whose hash its record keeps; one without the marker is
     # reused whatever they are. The block compiles the object to the path it
-    # is given. The second value is true when the cache already held the
-    # object.
+    # is given. *only* names the library packages the object holds, when it
+    # leaves some of the project's out, and such an object is kept apart from
+    # one of other packages. The second value is true when the cache already
+    # held the object.
     def compiled(commit : String, target : String, toolchain : {String, String}, places : String? = nil,
-                 arguments : Array(String) = [] of String, & : Path ->) : {Array(Path), Bool}
+                 arguments : Array(String) = [] of String, only : Array(String)? = nil, & : Path ->) : {Array(Path), Bool}
       dir = @dir / "build-from-source"
       slot = places ? "#{target}.#{places[0, 16]}" : target
+      packages = only.try(&.sort.join(' '))
+      slot += ".only-#{SHA256.hexdigest(packages)[0, 16]}" if packages
       built = dir / slot
       object = built / "package.o"
       record = dir / "#{slot}.coda"
       wanted = {"commit" => commit, "target" => target, "optimized" => "yes",
                 "zane-version" => toolchain[0], "zane-commit" => toolchain[1]}
       wanted["write-backs"] = places if places
+      wanted["packages"] = packages if packages
       read = wanted.merge({"arguments" => CacheEntry.arguments_hash(arguments)})
       if File.file?(object)
         kept = read_record(record)

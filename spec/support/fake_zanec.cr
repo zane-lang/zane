@@ -1,3 +1,4 @@
+require "../../src/zane/compiler"
 require "json"
 require "../../src/zane/sha256"
 require "../../src/zane/target"
@@ -29,6 +30,13 @@ require "../../src/zane/target"
 #     with a URL in a `--package` directory's `c.coda` whose pattern matches
 #     the target. With `FAKE_NO_URL_ARCHIVES` set, it prints its usage and
 #     exits with 2, as a compiler that has no such flag does.
+#   - `--reached OUT` writes the packages that the first package reaches
+#     through the `import` lines of its `.zn` files, or, with `--no-root`,
+#     that any package of the first package's project reaches. The fake
+#     compiler refuses a file that holds `syntax error`, as it does in every
+#     run that reaches such a file. Unless `FAKE_REACHED` is set, it prints its
+#     usage, logs nothing and exits with 2, as a compiler that has no such
+#     flag does.
 #   - In any other run but `--compile-commands`, the fake compiler refuses
 #     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
 #     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
@@ -48,7 +56,7 @@ require "../../src/zane/target"
 # SHA-256, URL and package.
 def url_rows : Array({String, String, String})
   target = ARGV.index("--target").try { |i| ARGV[i + 1] } || Zane::Target::HOST
-  packages = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=', 2) }.to_a
+  packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_a
   packages.flat_map do |(id, dir)|
     settings = File.join(dir, "c.coda")
     next [] of {String, String, String} unless File.file?(settings)
@@ -67,7 +75,35 @@ def url_rows : Array({String, String, String})
   end
 end
 
-if ARGV.first? == "--lsp"
+# The packages this run reaches, by name, from the root, or with `--no-root`
+# from every package of the first package's project.
+def reached : Array(String)
+  packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_h { |(id, dir)| {id, dir} }
+  imports = Zane::Compiler.values(ARGV, "--import")
+  stamp = packages.first_key.rpartition('%')[0]
+  found = ARGV.includes?("--no-root") ? packages.keys.select { |id| id.rpartition('%')[0] == stamp } : [packages.first_key]
+  found.each do |id|
+    Dir.children(packages[id]).select(&.ends_with?(".zn")).sort.each do |name|
+      file = File.join(packages[id], name)
+      File.read_lines(file).each do |line|
+        if line == "syntax error"
+          STDERR.puts "fake compiler error: #{file} has a syntax error"
+          exit 1
+        end
+        next unless line.starts_with?("import ")
+        path = line.lchop("import ").rstrip(";").rstrip('$')
+        target = imports.find(&.starts_with?("#{id}:#{path}=")).try(&.rpartition('=')[2])
+        found << target if target && !found.includes?(target)
+      end
+    end
+  end
+  found
+end
+
+if ARGV.first? == "--reached" && ENV["FAKE_REACHED"]?.nil?
+  STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
+  exit 2
+elsif ARGV.first? == "--lsp"
   if ENV["FAKE_NO_LSP"]?
     STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
     exit 2
@@ -107,6 +143,13 @@ elsif ARGV.includes?("--package")
     STDERR.puts "fake compiler error"
     exit status
   end
+  if ENV["FAKE_REACHED"]?
+    listed = reached
+    if i = ARGV.index("--reached")
+      File.write(ARGV[i + 1], listed.map { |id| "#{id}\n" }.join)
+      exit 0
+    end
+  end
   if i = ARGV.index("--url-archives")
     if ENV["FAKE_NO_URL_ARCHIVES"]?
       STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
@@ -143,7 +186,7 @@ elsif ARGV.includes?("--package")
     end
   end
   if i = ARGV.index("--compile-commands")
-    dirs = ARGV.each_cons_pair.select { |flag, _| flag == "--package" }.map { |_, value| value.split('=').last }
+    dirs = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=').last }
     entries = dirs.flat_map do |dir|
       Dir.children(dir).select(&.ends_with?(".c")).sort.map do |c|
         file = File.join(dir, c)

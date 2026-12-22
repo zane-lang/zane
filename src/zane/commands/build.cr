@@ -10,6 +10,7 @@ require "../progress"
 require "../home"
 require "../layout"
 require "../project"
+require "../reached"
 require "../target"
 require "../workspace"
 
@@ -34,6 +35,7 @@ module Zane::Commands
     @test_graph : Graph? = nil
     @diagnostics : Warnings? = nil
     @archives = CArchives.new
+    @reached = Reached.new
     @build_arguments = [] of String
 
     # *dir* is where the command runs from, and *toolchains* where compilers
@@ -96,13 +98,13 @@ module Zane::Commands
 
     # The packages the project depends on, their sources fetched.
     private def graph : Graph
-      @graph ||= Graph.new(workspace, layout, archives: @archives).tap { |g| Commands.report(g, @error) }
+      @graph ||= Graph.new(workspace, layout, archives: @archives, reached: @reached).tap { |g| Commands.report(g, @error) }
     end
 
     # The packages a test build depends on: the project's `deps` and
     # `test-deps` together (spec dependencies.md §13).
     private def test_graph : Graph
-      @test_graph ||= Graph.new(workspace, layout, test: true, archives: @archives).tap { |g| Commands.report(g, @error) unless @graph }
+      @test_graph ||= Graph.new(workspace, layout, test: true, archives: @archives, reached: @reached).tap { |g| Commands.report(g, @error) unless @graph }
     end
 
     private def compiler : Compiler
@@ -175,8 +177,10 @@ module Zane::Commands
     # A build's *flags* for *target*, the host when nil, with the flags for the
     # C archives its packages name by URL, which are downloaded first when the
     # cache lacks them (spec ffi.md §2.4). Every compiler run that reads a
-    # package's C needs them, a check included.
+    # package's C needs them, a check included. A build that is bound to fail
+    # gets none.
     private def with_archives(flags : Array(String), target : String? = nil) : Array(String)
+      return flags if @reached.failed?(flags)
       flags + @archives.flags(flags, target || Target::HOST) { compiler }
     end
 
@@ -191,11 +195,23 @@ module Zane::Commands
     # The builds `zane check` checks, each named as its progress line names
     # it: the library packages, each program and each test package.
     private def checked_builds : Array({String, Array(String)})
+      checked_flags.map { |what, flags| {what, with_archives(narrow(flags))} }
+    end
+
+    # The same builds with every package each may import, reached or not.
+    private def checked_flags : Array({String, Array(String)})
       builds = [] of {String, Array(String)}
-      builds << {"the library packages", with_archives(library_build)} unless layout.libs.empty?
-      layout.programs.each { |p| builds << {"bin/#{p.name}/", with_archives(program_build(p))} }
-      layout.tests.each { |t| builds << {"test/#{t.label}/", with_archives(test_build(t))} }
+      builds << {"the library packages", library_build} unless layout.libs.empty?
+      layout.programs.each { |p| builds << {"bin/#{p.name}/", program_build(p)} }
+      layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t)} }
       builds
+    end
+
+    # A build's *flags* with only the packages it reaches (spec ffi.md §2.4).
+    private def narrow(flags : Array(String)) : Array(String)
+      narrowed = @reached.narrow(flags) { compiler }
+      id = Compiler.values(flags, "--package").first.partition('=')[0]
+      import_limited(narrowed, id, id.rpartition('.')[2])
     end
 
     # Once any `--import` is given, each package imports only what its own
@@ -204,7 +220,7 @@ module Zane::Commands
     # with the package *id* given its own name *name* to import, so the rule
     # still holds.
     private def import_limited(flags : Array(String), id : String, name : String) : Array(String)
-      flags.includes?("--import") ? flags : flags + ["--import", "#{id}:#{name}=#{id}"]
+      Compiler.values(flags, "--import").any? ? flags : flags + ["--import", "#{id}:#{name}=#{id}"]
     end
 
     # Builds *flags* optimized for *target*, the host when nil, into *path*,
@@ -214,16 +230,29 @@ module Zane::Commands
     # it (compiler docs/design/separate-compilation.md C12), and the build's
     # step reports this.
     private def build(what : String, flags : Array(String), g : Graph, target : String?, path : Path) : Int32
+      flags = narrow(flags)
+      status = check_unlisted(what, flags)
+      return status unless status == 0
       Dir.mkdir_p(path.parent)
       args = ["--build", path.to_s]
       args.push("--target", target) if target
       args << "--optimize"
       flags = with_archives(flags, target)
-      links = with_write_backs(flags, path, g, target || Target::HOST) { |places| g.link_flags(target || Target::HOST, compiler, hashes: true, write_backs: places, arguments: @build_arguments) }
+      links = with_write_backs(flags, path, g, target || Target::HOST) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments) }
       summary = "Compiled #{what}, optimized"
       summary += ", with its dependencies' code compiled from source to inline it" unless g.linked.empty?
       Progress.current.run("Compiling #{what}, optimized", summary, @output, diagnostics) do |output, error|
         compiler.run(args + flags + links, output, error)
+      end.tap { |status| finished(status) }
+    end
+
+    # Checks *flags* when the compiler could not list the packages they
+    # reach, and returns its exit status. The check reports why, such as a
+    # syntax error, before a dependency is fetched or compiled for the build.
+    private def check_unlisted(what : String, flags : Array(String)) : Int32
+      return 0 unless @reached.failed?(flags)
+      Progress.current.run("Checking #{what}", "Checked #{what}", @output, diagnostics) do |output, error|
+        compiler.run(["--check"] + flags, output, error)
       end.tap { |status| finished(status) }
     end
 
@@ -234,10 +263,13 @@ module Zane::Commands
     # beside it into a library tier 0 loads once it is there. A tier-1 build
     # still going when the program ends is stopped.
     private def build_and_run(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
+      flags = narrow(flags)
+      status = check_unlisted(what, flags)
+      return status unless status == 0
       Dir.mkdir_p(path.parent)
       compiler = self.compiler
       flags = with_archives(flags)
-      links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, hashes: false, write_backs: places, arguments: @build_arguments) }
+      links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
       begin
@@ -265,7 +297,7 @@ module Zane::Commands
     # run, when *g* compiles no dependency for the program. The file is
     # removed once the block, which compiles them, is done.
     private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, & : Path? -> T) : T forall T
-      return yield nil unless g.compiled_for_program?(target, compiler)
+      return yield nil unless g.compiled_for_program?(target, compiler, Reached.packages(flags))
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
@@ -549,7 +581,14 @@ module Zane::Commands
     end
 
     def run : Int32
-      builds = checked_builds.map { |label, flags| {"label" => label, "flags" => flags} }
+      # An editor offers the packages a build does not import yet, so each
+      # build keeps every package. Only the archives of the packages it
+      # reaches are downloaded.
+      builds = checked_flags.map do |label, flags|
+        archives = with_archives(narrow(flags)).last(2)
+        flags += archives if archives.first? == "--archives"
+        {"label" => label, "flags" => flags}
+      end
       @output.puts({"builds" => builds}.to_json)
       0
     end

@@ -13,6 +13,29 @@ module Zane
     def initialize(@path : String)
     end
 
+    # The options of *flags* that a build's packages, imports and arguments
+    # are given with, each with its value.
+    VALUED = {"--package", "--import", "--build-argument"}
+
+    # *flags* split into its parts: each option of `VALUED` with its value,
+    # and every other flag alone. A user's build argument may be spelled like
+    # an option, so code that looks for one reads *flags* through this.
+    def self.parts(flags : Array(String)) : Array({String, String?})
+      parts = [] of {String, String?}
+      i = 0
+      while i < flags.size
+        value = VALUED.includes?(flags[i]) ? flags[i + 1]? : nil
+        parts << {flags[i], value}
+        i += value ? 2 : 1
+      end
+      parts
+    end
+
+    # The values that *flags* gives *option*, one of `VALUED`.
+    def self.values(flags : Array(String), option : String) : Array(String)
+      parts(flags).compact_map { |flag, value| value if flag == option }
+    end
+
     # The flag that marks whether a build has a root package: a program's or
     # a test's build has one, a library build has none (spec packages.md
     # §6.1).
