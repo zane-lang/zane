@@ -186,7 +186,7 @@ mirrors no subpackage, and the names a project keeps apart.
 Resolves and fetches dependencies
 ([`dependencies.md` §13](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#13-build-flow)),
 then has `zanec` compile and link every package in `bin/`, or only
-the one you name. Each goes to `out/<target>/<name>`, with
+the package you name. Each goes to `out/<target>/<name>`, with
 `out/host/<name>` when no target is given, and `-o` names the file when one
 package is built. A package that declares no `main` is a plugin package
 ([`packages.md` §8.1](https://github.com/zane-lang/spec/blob/main/spec/packages.md#81-a-plugin-package-builds-a-dynamic-library)),

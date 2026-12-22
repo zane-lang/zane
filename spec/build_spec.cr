@@ -424,7 +424,7 @@ describe Zane::Commands do
       end
       zane(Zane::Commands::Build, ["plug", "-o", (root / "plug.clap").to_s], root)[0].should eq 0
       logged(log).last.should start_with "--library #{root / "plug.clap"} "
-      # The project's one program is the one to run, and a plugin is none.
+      # The project's one program is what `run` runs, and a plugin is none.
       status, output, _ = zane(Zane::Commands::Run, [] of String, root)
       status.should eq 0
       output.should contain "program ran with []"
