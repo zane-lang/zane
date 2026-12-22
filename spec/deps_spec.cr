@@ -1324,9 +1324,14 @@ describe Zane::CacheEntry do
         end
       end
       2.times { started.receive }
-      2.times { gate.send(nil) }
       dir = entry("math", "v1.0") / "build-from-source"
-      2.times { results.receive.should eq [dir / Zane::Target::HOST / "package.o"] }
+      object = dir / Zane::Target::HOST / "package.o"
+      gate.send(nil)
+      results.receive.should eq [object]
+      kept = File.read(object)
+      gate.send(nil)
+      results.receive.should eq [object]
+      File.read(object).should eq kept
       Dir.children(dir).sort!.should eq [Zane::Target::HOST, "#{Zane::Target::HOST}.coda"]
     end
   end
