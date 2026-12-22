@@ -82,7 +82,8 @@ def reached : Array(String)
   stamp = packages.first_key.rpartition('%')[0]
   found = ARGV.includes?("--no-root") ? packages.keys.select { |id| id.rpartition('%')[0] == stamp } : [packages.first_key]
   found.each do |id|
-    Dir.glob(File.join(packages[id], "*.zn")).sort.each do |file|
+    Dir.children(packages[id]).select(&.ends_with?(".zn")).sort.each do |name|
+      file = File.join(packages[id], name)
       File.read_lines(file).each do |line|
         if line == "syntax error"
           STDERR.puts "fake compiler error: #{file} has a syntax error"
