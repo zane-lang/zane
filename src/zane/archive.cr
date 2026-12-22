@@ -7,7 +7,8 @@ require "./progress"
 module Zane
   # A library's release archive: downloading it, checking it against the hash
   # its library committed, and unpacking its objects (spec dependencies.md
-  # §3.1, §5).
+  # §3.1, §5). A C archive named by URL is downloaded and checked the same
+  # way (spec ffi.md §2.4).
   module Archive
     # Downloads *url* to *path*. Specs replace this method; every other caller uses curl.
     class_property download : Proc(String, Path, Nil) = ->(url : String, path : Path) { curl(url, path) }
@@ -30,7 +31,9 @@ module Zane
     # Downloads *url* to *path* and checks it is the archive whose SHA-256 is
     # *sha256*. Nothing is left at *path* unless it is. The progress display
     # shows the download and the check as two steps, naming the archive *what*.
-    def self.fetch(url : String, sha256 : String, path : Path, what : String = url) : Nil
+    # *record* names the file that records *sha256*.
+    def self.fetch(url : String, sha256 : String, path : Path, what : String = url,
+                   record : String = "the library's zane-artifacts.coda") : Nil
       Dir.mkdir_p(path.parent)
       partial = path.parent / ".#{path.basename}.#{Random::Secure.hex(4)}"
       progress = Progress.current
@@ -40,20 +43,21 @@ module Zane
       progress.done("Downloaded #{what}")
       hashed = Atomic(Int64).new(0)
       progress.step("Verifying SHA-256", File.size(partial)) { hashed.get }
-      verify(partial, sha256, url, ->(n : Int32) { hashed.add(n.to_i64); nil })
+      verify(partial, sha256, url, record, ->(n : Int32) { hashed.add(n.to_i64); nil })
       progress.done("Archive matches its SHA-256 #{sha256[0, 12]}", amount: false)
       File.rename(partial, path)
     ensure
       File.delete?(partial) if partial
     end
 
-    # Refuses the file at *path* unless its SHA-256 is *sha256*. *read*, when
-    # given, receives the size of each piece hashed.
-    def self.verify(path : Path, sha256 : String, url : String, read : (Int32 -> Nil)? = nil) : Nil
+    # Refuses the file at *path* unless its SHA-256 is *sha256*, which the file
+    # *record* records. *read*, when given, receives the size of each piece
+    # hashed.
+    def self.verify(path : Path, sha256 : String, url : String, record : String, read : (Int32 -> Nil)? = nil) : Nil
       actual = SHA256.file(path, read)
       return if actual == sha256
       raise UserError.new("security error: #{url} has SHA-256 #{actual}, " \
-                          "but the library's zane-artifacts.coda says #{sha256}")
+                          "but #{record} records #{sha256}")
     end
 
     # Unpacks the gzip-compressed tar archive at *path* into *dir*, which must

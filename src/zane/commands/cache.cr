@@ -4,8 +4,9 @@ require "../home"
 
 module Zane::Commands
   # `zane cache list`, `zane cache path` and `zane cache clean [--stale]`
-  # (docs/design/cli.md §4): the package cache every project shares (spec
-  # dependencies.md §7).
+  # (docs/design/cli.md §4): the package cache every project shares, and
+  # beside it the C archives that packages name by URL (spec dependencies.md
+  # §7).
   class Cache
     USAGE = "usage: zane cache list | path | clean [--stale]"
 
@@ -13,7 +14,8 @@ module Zane::Commands
     # yet renamed into place.
     PARTIAL = /\A\..+\.[0-9a-f]{8}\z/
 
-    def initialize(@args : Array(String), @output : IO, @error : IO, @dir : Path = Home.packages)
+    def initialize(@args : Array(String), @output : IO, @error : IO, @dir : Path = Home.packages,
+                   @archives : Path = Home.archives)
     end
 
     def run : Int32
@@ -28,10 +30,11 @@ module Zane::Commands
     end
 
     # Each version in the cache, with the targets its objects are ready for
-    # and the space it takes.
+    # and the space it takes, then each C archive with its SHA-256 and size.
     private def list : Nil
       entries = versions(@dir)
-      if entries.empty?
+      archives = c_archives
+      if entries.empty? && archives.empty?
         @output.puts "The package cache, #{@dir}, is empty."
         return
       end
@@ -40,23 +43,31 @@ module Zane::Commands
         targets = ready_targets(entry)
         @output.puts "#{package} #{entry.basename}  #{targets.empty? ? "source only" : targets.join(", ")}  #{size(entry).humanize_bytes}"
       end
+      archives.each { |path| @output.puts "C archive #{path.basename}  #{size(path).humanize_bytes}" }
+    end
+
+    # The C archives in the cache, without what an interrupted download left.
+    private def c_archives : Array(Path)
+      return [] of Path unless Dir.exists?(@archives)
+      Dir.children(@archives).reject { |name| PARTIAL.matches?(name) }.sort!.map { |name| @archives / name }
     end
 
     private def clean : Nil
-      freed = Dir.exists?(@dir) ? size(@dir) : 0_i64
+      freed = size(@dir) + size(@archives)
       FileUtils.rm_rf(@dir)
-      @output.puts "Emptied the package cache, #{@dir}: #{freed.humanize_bytes} freed."
+      FileUtils.rm_rf(@archives)
+      @output.puts "Emptied the package cache, #{@dir}, and the C archives, #{@archives}: #{freed.humanize_bytes} freed."
     end
 
     # Removes what no build can use: the parts an interrupted fetch left,
     # and rewritten objects without the record that makes them ready.
     private def clean_stale : Nil
       freed = 0_i64
-      stale(@dir).each do |path|
+      (stale(@dir) + partials(@archives)).each do |path|
         freed += size(path)
         FileUtils.rm_rf(path)
       end
-      @output.puts "Removed what interrupted fetches left in #{@dir}: #{freed.humanize_bytes} freed."
+      @output.puts "Removed what interrupted fetches left in #{@dir} and #{@archives}: #{freed.humanize_bytes} freed."
     end
 
     # The directories of single versions under *dir*: those holding the

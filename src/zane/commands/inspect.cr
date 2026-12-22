@@ -54,7 +54,7 @@ module Zane::Commands
         args = ["--#{view}"]
         args.push("--target", @target.not_nil!) if @target
         args << "--optimize" if @optimize
-        compiler.run(args + program_build(program), @output, @error)
+        compiler.run(args + with_archives(program_build(program), @target), @output, @error).tap { |status| finished(status) }
       end
     end
 
