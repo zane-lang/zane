@@ -27,6 +27,8 @@ private class ToolchainRegistry
   getter downloads = {} of String => Bytes
   getter commits = {} of String => String
   getter fetched = [] of String
+  # The tag that the repository's `releases/latest` redirects to.
+  property latest : String? = nil
 
   def initialize
     @dir = Path[Dir.tempdir] / "zane-toolchains-#{Random::Secure.hex(8)}"
@@ -58,13 +60,7 @@ private class ToolchainRegistry
     bytes = archive || toolchain_archive(entries(tag, commit))
     @downloads["#{base(tag)}/#{name}"] = bytes
     @downloads["#{base(tag)}/SHA256SUMS"] = "#{Zane::SHA256.hexdigest(bytes)}  #{name}\n".to_slice
-    metadata(tag, [name, "SHA256SUMS"])
-  end
-
-  def metadata(tag : String, assets : Array(String)) : Nil
-    json = {"tag_name" => tag, "draft" => false, "assets" => assets.map { |name| {"name" => name} }}.to_json
-    @downloads["#{Zane::Toolchain::API}/latest"] = json.to_slice
-    @downloads["#{Zane::Toolchain::API}/tags/#{tag}"] = json.to_slice
+    @latest = tag
   end
 end
 
@@ -78,6 +74,12 @@ private def with_toolchains(&)
     File.write(path, registry.downloads[url]? || raise Zane::UserError.new("404 #{url}"))
     nil
   }
+  redirect, size = Zane::Archive.redirect, Zane::Archive.size
+  Zane::Archive.redirect = ->(url : String) {
+    registry.fetched << url
+    "#{Zane::CompilerRelease::URL}/releases#{registry.latest.try { |tag| "/tag/#{tag}" }}"
+  }
+  Zane::Archive.size = ->(url : String) { registry.downloads[url]?.try(&.size.to_i64) }
   Zane::Toolchain.resolve = ->(tag : String) { Zane::CompilerRelease.new(tag, registry.commits[tag]) }
   releases = Zane::Toolchain.releases
   Zane::Toolchain.releases = -> { registry.commits.keys }
@@ -85,6 +87,7 @@ private def with_toolchains(&)
     yield registry
   ensure
     Zane::Archive.download, Zane::Toolchain.resolve = download, resolve
+    Zane::Archive.redirect, Zane::Archive.size = redirect, size
     Zane::Toolchain.releases = releases
     home ? (ENV["ZANE_HOME"] = home) : ENV.delete("ZANE_HOME")
     FileUtils.rm_rf(registry.dir)
@@ -155,7 +158,7 @@ describe Zane::Toolchain do
         Zane::CLI.run(["toolchain", "install"], output, terminal).should eq 0
         done = Regex.escape(Zane::Progress::DONE)
         steps = terminal.to_s.gsub(/\e\[[0-9;]*[mK]/, "").lines.map(&.split('\r').last)
-        [/\A#{done} Found compiler v1\.0 for #{Zane::Toolchain.host} \(\d+\.\ds\)$/,
+        [/\A#{done} The latest compiler release is v1\.0 \(\d+\.\ds\)$/,
          /\A#{done} Compiler v1\.0 is commit #{"a" * 12} /,
          /\A#{done} Downloaded checksums /,
          /\A#{done} Downloaded #{registry.asset("v1.0")} \(\d+ B in /,
@@ -204,7 +207,8 @@ describe Zane::Toolchain do
       ensure
         saved ? (ENV["ZANE_COMPILER"] = saved) : ENV.delete("ZANE_COMPILER")
       end
-      registry.fetched.first.should eq "#{Zane::Toolchain::API}/latest"
+      registry.fetched.should eq ["#{Zane::CompilerRelease::URL}/releases/latest", "#{registry.base("v1.0")}/SHA256SUMS",
+                                  "#{registry.base("v1.0")}/#{registry.asset("v1.0")}"]
       Dir.children(Zane::Home.toolchains).should eq ["v1.0"]
     end
   end
@@ -217,7 +221,7 @@ describe Zane::Toolchain do
       toolchain_command("install", "v1.0")[0].should eq 0
       before = registry.fetched.size
       toolchain_command("install", "v1.0")[0].should eq 0
-      registry.fetched[before..].should eq ["#{Zane::Toolchain::API}/tags/v1.0"]
+      registry.fetched.size.should eq before
       Zane::CompilerRelease.installed(Zane::Home.toolchains).keys.sort.should eq ["v1.0", "v3.0"]
     end
   end
@@ -243,7 +247,8 @@ describe Zane::Toolchain do
 
   it "reports releases without assets for the current host" do
     with_toolchains do |registry|
-      registry.metadata("v1.0", ["zane-compiler-v1.0-another-host.tar.gz", "SHA256SUMS"])
+      registry.publish("v1.0")
+      registry.downloads["#{registry.base("v1.0")}/SHA256SUMS"] = "#{"0" * 64}  zane-compiler-v1.0-another-host.tar.gz\n".to_slice
       status, _, error = toolchain_command("install")
       status.should eq 1
       error.should contain "no toolchain archive"
@@ -310,13 +315,13 @@ describe Zane::Toolchain do
     end
   end
 
-  it "rejects inconsistent release metadata and leaves no staged directory" do
+  it "rejects a latest release that is missing or whose tag is no compiler version" do
     with_toolchains do |registry|
-      registry.publish("v1.0")
-      ["not json", {"tag_name" => "../../escape", "assets" => [] of String}.to_json,
-       {"tag_name" => "v3.0", "assets" => [] of String}.to_json].each do |data|
-        registry.downloads["#{Zane::Toolchain::API}/tags/v1.0"] = data.to_slice
-        toolchain_command("install", "v1.0")[0].should eq 1
+      {nil => "has no published release", "../../escape" => "is not a compiler version"}.each do |latest, message|
+        registry.latest = latest
+        status, _, error = toolchain_command("install")
+        status.should eq 1
+        error.should contain message
         Dir.children(Zane::Home.toolchains).should be_empty
       end
     end
@@ -458,7 +463,7 @@ describe Zane::Toolchain do
         status.should eq 1
         error.should contain "security error"
         error.should contain "--accept-tag-move"
-        registry.fetched.should eq ["#{Zane::Toolchain::API}/tags/v1.0"]
+        registry.fetched.should be_empty
         Dir.children(Zane::Home.toolchains).should be_empty
         {File.read(project / "zane.coda"), File.read(project / "zane-lock.coda")}.should eq before
 

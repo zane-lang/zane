@@ -1,4 +1,3 @@
-require "json"
 require "./archive"
 require "./errors"
 require "./progress"
@@ -10,7 +9,6 @@ module Zane
   # installers do (docs/design/cli.md §4.2).
   module SelfUpdate
     URL = "https://github.com/zane-lang/zane"
-    API = "https://api.github.com/repos/zane-lang/zane/releases"
     TAG = /\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?\z/
 
     # Where Windows leaves the binary it replaced, until the next run deletes it.
@@ -78,19 +76,13 @@ module Zane
         raise UserError.new("cannot write to #{target.parent}, where zane is installed; " \
                             "run the update as the user that installed it")
       end
-      progress.step(tag ? "Looking up zane #{tag}" : "Looking up the latest zane release")
-      metadata = staging / "release.json"
-      Archive.download.call(tag ? "#{API}/tags/#{tag}" : "#{API}/latest", metadata)
-      release = JSON.parse(File.read(metadata))
-      published = release["tag_name"].as_s
-      raise UserError.new("the zane release has the invalid tag `#{published}`") unless version(published)
-      raise UserError.new("the zane release returned #{published} instead of #{tag}") if tag && tag != published
-      raise UserError.new("#{published} is a draft zane release") if release["draft"]?.try(&.as_bool)
-      assets = release["assets"].as_a.map { |a| a["name"].as_s }
-      unless assets.includes?(asset) && assets.includes?("SHA256SUMS")
-        raise UserError.new("zane #{published} has no #{asset} and checksums; choose another release")
+      published = tag
+      unless published
+        progress.step("Looking up the latest zane release")
+        published = Archive.latest_release(URL)
+        raise UserError.new("the zane release has the invalid tag `#{published}`") unless version(published)
+        progress.done("The latest zane release is #{published}")
       end
-      progress.done("Found zane #{published}")
       # v0.2 and v0.2.0 are one release, so versions compare as numbers.
       latest = version(published).not_nil!
       return Result.new(published, Outcome::Current, target) if latest == installed
@@ -100,11 +92,12 @@ module Zane
       sums = staging / "SHA256SUMS"
       progress.step("Downloading checksums")
       Archive.download.call("#{base}/SHA256SUMS", sums)
-      digest = SHA256.listed(File.read(sums), asset)
+      listed = File.read(sums)
+      raise UserError.new("zane #{published} has no #{asset}; choose another release") unless listed.includes?(asset)
+      digest = SHA256.listed(listed, asset)
       progress.done("Downloaded checksums")
       binary = staging / target.basename
-      size = release["assets"].as_a.find { |a| a["name"].as_s == asset }.try(&.["size"]?).try(&.as_i64?)
-      progress.step("Downloading zane #{published}", size) { File.info?(binary).try(&.size) || 0_i64 }
+      progress.step("Downloading zane #{published}", progress.enabled? ? Archive.size.call("#{base}/#{asset}") : nil) { File.info?(binary).try(&.size) || 0_i64 }
       Archive.download.call("#{base}/#{asset}", binary)
       progress.done("Downloaded #{asset}")
       hashed = Atomic(Int64).new(0)
@@ -121,8 +114,6 @@ module Zane
       replace(binary, target)
       progress.done("Installed zane #{published}")
       Result.new(published, Outcome::Installed, target)
-    rescue error : JSON::ParseException | TypeCastError | KeyError
-      raise UserError.new("invalid zane release metadata: #{error.message}")
     rescue error : File::Error
       raise UserError.new("cannot update zane: #{error.message}")
     ensure
