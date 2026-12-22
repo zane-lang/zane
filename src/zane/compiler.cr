@@ -36,8 +36,8 @@ module Zane
       parts(flags).compact_map { |flag, value| value if flag == option }
     end
 
-    # The flag that marks whether a build has a root package: a program's or
-    # a test's build has one, a library build has none (spec packages.md
+    # The flag that marks whether a build has a root package: a program's,
+    # a plugin's or a test's build has one, a library build has none (spec packages.md
     # §6.1).
     def self.root_flags(root : Bool) : Array(String)
       [root ? "--root" : "--no-root"]

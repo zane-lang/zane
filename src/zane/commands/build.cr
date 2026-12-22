@@ -169,7 +169,7 @@ module Zane::Commands
       flags
     end
 
-    # A program's build: the program package first, the root, with the
+    # A program's or plugin's build: its package first, the root, with the
     # project's top-level library packages and its dependencies' public
     # shelves to import, started with the build's arguments. The
     # dependencies are compiled with them too, since an exported lambda has
