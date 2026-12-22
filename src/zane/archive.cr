@@ -1,6 +1,7 @@
 require "compress/gzip"
 require "file_utils"
 require "./errors"
+require "./home"
 require "./sha256"
 require "./progress"
 
@@ -67,7 +68,7 @@ module Zane
     # *record* names the file that records *sha256*.
     def self.fetch(url : String, sha256 : String, path : Path, what : String = url,
                    record : String = "the library's zane-artifacts.coda") : Nil
-      Dir.mkdir_p(path.parent)
+      Home.make(path.parent)
       partial = path.parent / ".#{path.basename}.#{Random::Secure.hex(4)}"
       progress = Progress.current
       # The counters are read by the thread that draws the progress.
@@ -105,7 +106,7 @@ module Zane
                      strip_root : Bool = false, executable_modes : Bool = false,
                      read : (Int32 -> Nil)? = nil) : Int32
       partial_created = false
-      Dir.mkdir_p(dir.parent)
+      Home.make(dir.parent)
       partial = dir.parent / ".#{dir.basename}.#{Random::Secure.hex(4)}"
       Dir.mkdir(partial)
       partial_created = true

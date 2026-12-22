@@ -25,5 +25,18 @@ module Zane
     def self.archives : Path
       dir / "archives"
     end
+
+    # Creates the directory *path* and its missing parents. `Dir.mkdir_p`
+    # raises when another process creates one of them between its check and its
+    # own attempt, so this method then tries again: once for each part of
+    # *path*, since that directory exists the next time.
+    def self.make(path : Path) : Nil
+      path.parts.size.times do
+        return Dir.mkdir_p(path)
+      rescue File::AlreadyExistsError
+        # Another process created one of them.
+      end
+      Dir.mkdir_p(path)
+    end
   end
 end

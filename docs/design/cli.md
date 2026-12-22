@@ -480,7 +480,11 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   program links one copy of a version.
 
 Each part of a cache entry is made beside where it goes and renamed into place
-once whole, so an interrupted fetch leaves nothing that looks ready.
+once whole, so an interrupted fetch leaves nothing that looks ready. A `zane`
+locks the file `.lock` in a version's directory while it changes that version's
+entry. A second `zane` that needs the same version waits for the lock, and then uses
+the finished parts. Two processes that compile the same version from source at
+once both compile it, and the cache keeps one of the objects.
 
 ---
 

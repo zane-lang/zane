@@ -1281,6 +1281,57 @@ describe Zane::Manifest do
   end
 end
 
+describe Zane::CacheEntry do
+  it "prepares one version once when several builds need it at the same time" do
+    with_registry do |registry, _|
+      commit = registry.publish("math", "v1.0")
+      results = Channel(Array(Path) | Exception).new(3)
+      3.times do
+        spawn do
+          cached = Zane::CacheEntry.new(Zane::PackageUrl.parse(registry.url("math")), "v1.0")
+          compiler = Zane::Compiler.new(DEPS_ZANEC)
+          made, _ = cached.objects(commit, Zane::Target::HOST, compiler, {"v0.1", "0" * 40}).not_nil!
+          results.send(made)
+        rescue error
+          results.send(error)
+        end
+      end
+      object = entry("math", "v1.0") / "build" / Zane::Target::HOST / "math.o"
+      3.times { results.receive.should eq [object] }
+      File.exists?(object).should be_true
+      registry.fetched.size.should eq 1
+      Dir.children(entry("math", "v1.0")).sort!.should eq [".lock", "artifacts", "build", "src"]
+    end
+  end
+
+  it "keeps one object when two builds compile a version from source at the same time" do
+    with_registry do |registry, _|
+      commit = registry.publish("math", "v1.0")
+      started, results = Channel(Nil).new, Channel(Array(Path) | Exception).new(2)
+      Zane::CacheEntry.new(Zane::PackageUrl.parse(registry.url("math")), "v1.0").source(commit)
+      gate = Channel(Nil).new
+      2.times do |n|
+        spawn do
+          cached = Zane::CacheEntry.new(Zane::PackageUrl.parse(registry.url("math")), "v1.0")
+          made, _ = cached.compiled(commit, Zane::Target::HOST, {"v0.1", "0" * 40}) do |object|
+            started.send(nil)
+            gate.receive
+            File.write(object, "object #{n}")
+          end
+          results.send(made)
+        rescue error
+          results.send(error)
+        end
+      end
+      2.times { started.receive }
+      2.times { gate.send(nil) }
+      dir = entry("math", "v1.0") / "build-from-source"
+      2.times { results.receive.should eq [dir / Zane::Target::HOST / "package.o"] }
+      Dir.children(dir).sort!.should eq [Zane::Target::HOST, "#{Zane::Target::HOST}.coda"]
+    end
+  end
+end
+
 describe Zane::Commands::Cache do
   it "lists the cache, and cleans what interrupted fetches left" do
     with_registry do |registry, project|
