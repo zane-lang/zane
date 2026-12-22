@@ -1650,7 +1650,8 @@ describe Zane::CArchives do
     with_registry do |registry, project, log|
       File.write(project / "bin" / "app" / "c.coda",
         c_settings(registry.c_archive("here", "for all"), registry.c_archive("windows", "for windows", "*-windows-*")))
-      other = "aarch64-macos"
+      # No machine the specs run on has this target, so it is passed on.
+      other = "riscv64-linux-musl"
       zane(["build", "--target", other], project)[0].should eq 0
       zane(["build", "--target", other], project)[0].should eq 0
       registry.fetched.should eq ["https://c.example.com/here.a"]
