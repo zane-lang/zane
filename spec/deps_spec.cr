@@ -533,7 +533,9 @@ describe Zane::Commands::Add do
       ENV["FAKE_ROOT_KIND"] = "1"
       ENV["FAKE_NO_WRITE_BACKS"] = "1"
       FileUtils.rm_rf(project / "bin")
-      FileUtils.rm_rf(project / "lib")
+      # The check of the project's library packages reaches `math` as well.
+      Dir.mkdir_p(project / "lib" / "adapter")
+      File.write(project / "lib" / "adapter" / "adapter.zn", "package adapter;\n")
       Dir.mkdir_p(project / "bin" / "plug")
       File.write(project / "bin" / "plug" / "plug.zn", "package plug;\n\nexport tool[app$App];\n")
       File.write(log, "")

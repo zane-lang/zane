@@ -472,23 +472,28 @@ module Zane::Commands
     # then be built offline. So are the C archives those packages name by URL.
     # A build whose packages the compiler cannot list is checked instead, so
     # the user sees the error, and nothing is fetched. A plugin's packages are
-    # compiled for a dynamic library, as its build links them.
+    # compiled for a dynamic library, as its build links them. The check of the
+    # library packages links nothing, so a package it reaches is fetched for
+    # programs only when no plugin links it.
     def run : Int32
       targets = @targets.empty? ? [Target::HOST] : @targets
       plugins = layout.programs.select { |p| plugin?(p) }.map { |p| "bin/#{p.name}/" }
-      # What the builds of programs and those of plugins reach.
-      reached = {Set(String).new, Set(String).new}
+      # What the builds of programs, those of plugins and the check of the
+      # library packages reach.
+      program, plugin, library = Set(String).new, Set(String).new, Set(String).new
       builds = checked_flags.map do |what, flags|
         narrow(flags).tap do |narrowed|
           status = check_unlisted(what, narrowed)
           return status unless status == 0
-          reached[plugins.includes?(what) ? 1 : 0].concat(Reached.packages(narrowed))
+          reached = what == LIBRARIES ? library : plugins.includes?(what) ? plugin : program
+          reached.concat(Reached.packages(narrowed))
         end
       end
-      packages = reached[0] | reached[1]
+      program.concat(library - plugin)
+      packages = program | plugin
       targets.each do |target|
-        test_graph.objects(target, compiler, reached[0], arguments: @build_arguments)
-        test_graph.objects(target, compiler, reached[1], arguments: @build_arguments, library: true)
+        test_graph.objects(target, compiler, program, arguments: @build_arguments)
+        test_graph.objects(target, compiler, plugin, arguments: @build_arguments, library: true)
         builds.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
