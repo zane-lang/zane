@@ -511,7 +511,10 @@ commit 0123456789abcdef0123456789abcdef01234567
 ```
 
 `url` is the repository the compiler was built from, and `commit` the commit
-its tag pointed to, which is what a project's `zane-commit` pins. Installation
+its tag pointed to, which is what a project's `zane-commit` pins. Installation finds
+the latest release where `releases/latest` redirects on GitHub, and the commit
+of a tag with `git ls-remote`. It never calls GitHub's API, which limits the
+calls one address makes, since CI machines share addresses. It
 downloads the selected GitHub Release archive for the CLI's host and verifies
 it against that release's `SHA256SUMS`. It checks the archive's version and
 record against the repository tag, then atomically publishes the complete
@@ -525,7 +528,7 @@ its record alone; `zane` never queries the compiler for its version.
 
 `zane self update [tag]` installs a release of the CLI from
 [`zane-lang/zane`](https://github.com/zane-lang/zane/releases) over the binary
-that is running. It finds the release through the GitHub API, as
+that is running. It finds the release without GitHub's API, as
 `toolchain install` does, and checks the binary as the installers do. Without a
 tag it takes the latest release, and only when that is newer than the running
 binary; a tag names any release, older ones included. Versions compare as

@@ -103,6 +103,11 @@ module Zane
       result
     end
 
+    # Whether this display draws anything.
+    def enabled? : Bool
+      @enabled
+    end
+
     # Starts the step *label*, marking the previous step done. A *total* and
     # a *meter* draw a progress bar; a meter alone shows the amount and rate.
     # The meter counts bytes, or *unit*s, such as "objects", when given.

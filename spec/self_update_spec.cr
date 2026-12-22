@@ -8,6 +8,8 @@ private class CliRegistry
   getter dir : Path
   getter downloads = {} of String => Bytes
   getter fetched = [] of String
+  # The tag that the repository's `releases/latest` redirects to.
+  property latest : String? = nil
 
   def initialize
     @dir = Path[Dir.tempdir] / "zane-self-#{Random::Secure.hex(8)}"
@@ -23,13 +25,10 @@ private class CliRegistry
   end
 
   def publish(tag : String, binary : String = "new zane #{tag}", sums : String? = nil,
-              latest : Bool = true, draft : Bool = false) : Nil
+              latest : Bool = true) : Nil
     @downloads["#{base(tag)}/#{ASSET}"] = binary.to_slice
     @downloads["#{base(tag)}/SHA256SUMS"] = (sums || "#{Zane::SHA256.hexdigest(binary)}  #{ASSET}\n").to_slice
-    json = {"tag_name" => tag, "draft" => draft,
-            "assets" => [{"name" => ASSET, "size" => binary.bytesize}, {"name" => "SHA256SUMS"}]}.to_json
-    @downloads["#{Zane::SelfUpdate::API}/latest"] = json.to_slice if latest
-    @downloads["#{Zane::SelfUpdate::API}/tags/#{tag}"] = json.to_slice
+    @latest = tag if latest
   end
 end
 
@@ -43,6 +42,12 @@ private def with_cli_releases(current : String = "v0.1", &)
     File.write(path, registry.downloads[url]? || raise Zane::UserError.new("404 #{url}"))
     nil
   }
+  redirect, size = Zane::Archive.redirect, Zane::Archive.size
+  Zane::Archive.redirect = ->(url : String) {
+    registry.fetched << url
+    "#{Zane::SelfUpdate::URL}/releases#{registry.latest.try { |tag| "/tag/#{tag}" }}"
+  }
+  Zane::Archive.size = ->(url : String) { registry.downloads[url]?.try(&.size.to_i64) }
   Zane::SelfUpdate.executable = -> { registry.executable }
   Zane::SelfUpdate.current = current
   Zane::SelfUpdate.check = ->(binary : Path, tag : String) {
@@ -52,7 +57,7 @@ private def with_cli_releases(current : String = "v0.1", &)
   begin
     yield registry
   ensure
-    Zane::Archive.download = download
+    Zane::Archive.download, Zane::Archive.redirect, Zane::Archive.size = download, redirect, size
     Zane::SelfUpdate.executable, Zane::SelfUpdate.current, Zane::SelfUpdate.check = executable, installed, check
     FileUtils.rm_rf(registry.dir)
   end
@@ -99,7 +104,7 @@ describe Zane::SelfUpdate do
       status.should eq 0
       output.should eq "Updated zane v0.3 -> v0.2.1 at #{registry.executable}.\n"
       File.read(registry.executable).should eq "new zane v0.2.1"
-      registry.fetched.should contain "#{Zane::SelfUpdate::API}/tags/v0.2.1"
+      registry.fetched.should eq ["#{registry.base("v0.2.1")}/SHA256SUMS", "#{registry.base("v0.2.1")}/#{ASSET}"]
     end
   end
 
@@ -110,7 +115,7 @@ describe Zane::SelfUpdate do
       status.should eq 0
       output.should eq "zane v0.2 is already installed at #{registry.executable}; nothing changed.\n"
       File.read(registry.executable).should eq "old zane"
-      registry.fetched.should eq ["#{Zane::SelfUpdate::API}/latest"]
+      registry.fetched.should eq ["#{Zane::SelfUpdate::URL}/releases/latest"]
     end
   end
 
@@ -161,7 +166,8 @@ describe Zane::SelfUpdate do
 
   it "refuses checksums that do not name the binary exactly once" do
     with_cli_releases do |registry|
-      registry.publish("v0.2", sums: "#{"0" * 64}  other\n")
+      listed = "#{"0" * 64}  #{ASSET}\n"
+      registry.publish("v0.2", sums: listed * 2)
       status, _, error = self_update
       status.should eq 1
       error.should contain "SHA256SUMS must contain exactly one valid checksum for #{ASSET}"
@@ -179,14 +185,12 @@ describe Zane::SelfUpdate do
     end
   end
 
-  it "refuses an invalid version, a draft, and a release without this platform's binary" do
+  it "refuses an invalid version, a missing latest release, and a release without this platform's binary" do
     with_cli_releases do |registry|
       self_update("latest")[2].should contain "`latest` is not a zane version"
-      registry.publish("v0.2", draft: true)
-      self_update[2].should contain "v0.2 is a draft zane release"
-      json = {"tag_name" => "v0.4", "draft" => false, "assets" => [{"name" => "SHA256SUMS"}]}.to_json
-      registry.downloads["#{Zane::SelfUpdate::API}/latest"] = json.to_slice
-      self_update[2].should contain "zane v0.4 has no #{ASSET} and checksums"
+      self_update[2].should contain "#{Zane::SelfUpdate::URL} has no published release"
+      registry.publish("v0.4", sums: "#{"0" * 64}  other\n")
+      self_update[2].should contain "zane v0.4 has no #{ASSET}; choose another release"
       File.read(registry.executable).should eq "old zane"
     end
   end

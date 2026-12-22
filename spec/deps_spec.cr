@@ -223,10 +223,6 @@ private def toolchain_update(registry : Registry, project : Path, tag : String) 
   Dir.mkdir_p(dir / "bin")
   File.copy(DEPS_ZANEC, dir / "bin" / Zane::Compiler::EXECUTABLE)
   File.write(dir / Zane::CompilerRelease::RECORD, "url #{Zane::CompilerRelease::URL}\ncommit #{"c" * 40}\n")
-  metadata = registry.dir / "compiler-#{tag}.json"
-  assets = ["zane-compiler-#{tag}-#{Zane::Toolchain.host}.tar.gz", "SHA256SUMS"].map { |name| {"name" => name} }
-  File.write(metadata, {"tag_name" => tag, "draft" => false, "assets" => assets}.to_json)
-  registry.downloads["#{Zane::Toolchain::API}/tags/#{tag}"] = metadata
   resolve = Zane::Toolchain.resolve
   Zane::Toolchain.resolve = ->(t : String) { Zane::CompilerRelease.new(t, "c" * 40) }
   output, error = IO::Memory.new, IO::Memory.new

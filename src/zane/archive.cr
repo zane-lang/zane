@@ -13,19 +13,52 @@ module Zane
     # Downloads *url* to *path*. Specs replace this method; every other caller uses curl.
     class_property download : Proc(String, Path, Nil) = ->(url : String, path : Path) { curl(url, path) }
 
-    # curl ships with every supported system. `zane` tells curl to speak only HTTPS,
+    # The URL that *url* redirects to, or an empty string when it redirects
+    # nowhere. Specs replace this method, and the next, as they do `download`.
+    class_property redirect : Proc(String, String) = ->(url : String) {
+      request(url, ["--output", File::NULL, "--write-out", "%{redirect_url}"])
+    }
+
+    # The size in bytes of the file at *url*, or nil when its server does not
+    # give one. GitHub's file server refuses a HEAD request for a release's
+    # file, so `zane` requests the first byte, and the `Content-Range` header
+    # of the response holds the size.
+    class_property size : Proc(String, Int64?) = ->(url : String) {
+      begin
+        headers = request(url, ["--location", "--range", "0-0", "--max-filesize", "1", "--output", File::NULL, "--dump-header", "-"])
+        headers.scan(/^content-range: *bytes 0-0\/(\d+)/im).last?.try(&.[1].to_i64?)
+      rescue UserError
+        nil
+      end
+    }
+
+    def self.curl(url : String, path : Path) : Nil
+      request(url, ["--location", "--output", path.to_s])
+    end
+
+    # Runs curl on *url* with *options* and returns what it prints. curl ships
+    # with every supported system. `zane` tells curl to speak only HTTPS,
     # redirects included, and to fail on an error status rather than save the
     # error page.
-    def self.curl(url : String, path : Path) : Nil
-      error = IO::Memory.new
-      args = ["--fail", "--silent", "--show-error", "--location", "--proto", "=https",
-              "--proto-redir", "=https", "--output", path.to_s, url]
+    private def self.request(url : String, options : Array(String)) : String
+      output, error = IO::Memory.new, IO::Memory.new
+      args = ["--fail", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https"] + options + [url]
       status = begin
-        Process.run("curl", args, error: error)
+        Process.run("curl", args, output: output, error: error)
       rescue File::NotFoundError
         raise UserError.new("curl is not installed; zane needs it to download packages")
       end
       raise UserError.new("cannot download #{url}:\n#{error.to_s.strip}") unless status.success?
+      output.to_s
+    end
+
+    # The tag of the latest release published in the GitHub repository at
+    # *repository*, which `releases/latest` redirects to. GitHub limits the
+    # calls one address makes to its API, and CI machines share addresses, so
+    # `zane` finds and downloads releases without the API.
+    def self.latest_release(repository : String) : String
+      tag = redirect.call("#{repository}/releases/latest").lchop?("#{repository}/releases/tag/")
+      tag || raise UserError.new("#{repository} has no published release")
     end
 
     # Downloads *url* to *path* and checks it is the archive whose SHA-256 is

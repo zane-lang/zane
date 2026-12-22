@@ -1,4 +1,3 @@
-require "json"
 require "./archive"
 require "./compiler"
 require "./compiler_release"
@@ -6,8 +5,6 @@ require "./home"
 require "./progress"
 
 module Zane::Toolchain
-  API = "https://api.github.com/repos/zane-lang/compiler/releases"
-
   # Specs replace the Git lookup, just as they replace Archive.download.
   class_property resolve : Proc(String, CompilerRelease) = ->(tag : String) { CompilerRelease.resolve(tag) }
   # Specs also replace the listing of the release tags.
@@ -41,23 +38,14 @@ module Zane::Toolchain
     staging = dir / ".install-#{Random::Secure.hex(8)}"
     Dir.mkdir(staging)
     staging_created = true
-    metadata = staging / "release.json"
-    progress.step(tag ? "Looking up compiler #{tag}" : "Looking up the latest compiler release")
-    Archive.download.call(tag ? "#{API}/tags/#{tag}" : "#{API}/latest", metadata)
-    release = JSON.parse(File.read(metadata))
-    published_tag = release["tag_name"].as_s
-    validate_tag(published_tag)
-    if tag && tag != published_tag
-      raise UserError.new("the compiler release returned #{published_tag} instead of #{tag}")
+    published_tag = tag
+    unless published_tag
+      progress.step("Looking up the latest compiler release")
+      published_tag = Archive.latest_release(CompilerRelease::URL)
+      validate_tag(published_tag)
+      progress.done("The latest compiler release is #{published_tag}")
     end
-    raise UserError.new("#{published_tag} is a draft compiler release") if release["draft"]?.try(&.as_bool)
     asset = "zane-compiler-#{published_tag}-#{platform}.tar.gz"
-    assets = release["assets"].as_a.map { |a| a["name"].as_s }
-    unless assets.includes?(asset) && assets.includes?("SHA256SUMS")
-      raise UserError.new("compiler #{published_tag} has no toolchain archive and checksums for #{platform}; " \
-                          "choose a release with that host platform, or build zanec from source")
-    end
-    progress.done("Found compiler #{published_tag} for #{platform}")
     progress.step("Resolving the commit of #{published_tag}")
     compiler = resolve.call(published_tag)
     progress.done("Compiler #{published_tag} is commit #{compiler.commit[0, 12]}")
@@ -79,11 +67,15 @@ module Zane::Toolchain
     sums = staging / "SHA256SUMS"
     progress.step("Downloading checksums")
     Archive.download.call("#{base}/SHA256SUMS", sums)
-    digest = SHA256.listed(File.read(sums), asset)
+    listed = File.read(sums)
+    unless listed.includes?(asset)
+      raise UserError.new("compiler #{published_tag} has no toolchain archive for #{platform}; " \
+                          "choose a release with that host platform, or build zanec from source")
+    end
+    digest = SHA256.listed(listed, asset)
     progress.done("Downloaded checksums")
     archive = staging / asset
-    size = release["assets"].as_a.find { |a| a["name"].as_s == asset }.try(&.["size"]?).try(&.as_i64?)
-    progress.step("Downloading compiler #{published_tag}", size) { File.info?(archive).try(&.size) || 0_i64 }
+    progress.step("Downloading compiler #{published_tag}", progress.enabled? ? Archive.size.call("#{base}/#{asset}") : nil) { File.info?(archive).try(&.size) || 0_i64 }
     Archive.download.call("#{base}/#{asset}", archive)
     progress.done("Downloaded #{asset}")
     # The counters are read by the thread that draws the progress.
@@ -115,8 +107,6 @@ module Zane::Toolchain
     File.rename(extracted, destination)
     progress.done("Installed compiler #{published_tag}")
     CompilerRelease.new(published_tag, compiler.commit, true)
-  rescue error : JSON::ParseException | TypeCastError | KeyError
-    raise UserError.new("invalid compiler release metadata: #{error.message}")
   rescue error : File::Error
     raise UserError.new("cannot install the compiler toolchain: #{error.message}")
   ensure
