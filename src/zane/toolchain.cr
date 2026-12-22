@@ -25,6 +25,19 @@ module Zane::Toolchain
     {% end %}
   end
 
+  # Whether *destination* holds the complete release *compiler*. Raises when
+  # another file or directory has that path.
+  private def self.installed?(destination : Path, compiler : CompilerRelease) : Bool
+    return false unless File.exists?(destination) || File.symlink?(destination)
+    unless File.symlink?(destination) || !executable?(destination / "bin" / Compiler::EXECUTABLE) ||
+           !File.file?(destination / CompilerRelease::RECORD)
+      from, commit = CompilerRelease.read_record(destination / CompilerRelease::RECORD)
+      return true if from == CompilerRelease::URL && commit == compiler.commit
+    end
+    raise UserError.new("#{destination} already exists but is not this complete compiler release; " \
+                        "move it aside before installing #{compiler.tag}")
+  end
+
   # Uses the latest published release by default, even when an older compiler
   # is installed or the current project pins another version. *vet* receives the
   # release and the commit its tag points to before anything is downloaded,
@@ -34,7 +47,7 @@ module Zane::Toolchain
                    progress : Progress = Progress.current) : CompilerRelease
     staging_created = false
     validate_tag(tag) if tag
-    Dir.mkdir_p(dir)
+    Home.make(dir)
     staging = dir / ".install-#{Random::Secure.hex(8)}"
     Dir.mkdir(staging)
     staging_created = true
@@ -51,17 +64,9 @@ module Zane::Toolchain
     progress.done("Compiler #{published_tag} is commit #{compiler.commit[0, 12]}")
     vet.try &.call(compiler)
     destination = dir / published_tag
-    if File.exists?(destination) || File.symlink?(destination)
-      unless File.symlink?(destination) || !executable?(destination / "bin" / Compiler::EXECUTABLE) ||
-             !File.file?(destination / CompilerRelease::RECORD)
-        from, commit = CompilerRelease.read_record(destination / CompilerRelease::RECORD)
-        if from == CompilerRelease::URL && commit == compiler.commit
-          progress.note("Compiler #{published_tag} is already installed in #{destination}")
-          return CompilerRelease.new(published_tag, compiler.commit, true)
-        end
-      end
-      raise UserError.new("#{destination} already exists but is not this complete compiler release; " \
-                          "move it aside before installing #{published_tag}")
+    if installed?(destination, compiler)
+      progress.note("Compiler #{published_tag} is already installed in #{destination}")
+      return CompilerRelease.new(published_tag, compiler.commit, true)
     end
     base = "#{CompilerRelease::URL}/releases/download/#{published_tag}"
     sums = staging / "SHA256SUMS"
@@ -102,9 +107,15 @@ module Zane::Toolchain
     end
     progress.done("Toolchain is #{published_tag} at commit #{compiler.commit[0, 12]}")
     # The complete directory becomes visible at once, on the same filesystem.
-    raise UserError.new("#{destination} appeared during installation; retry the command") if File.exists?(destination) || File.symlink?(destination)
     progress.step("Installing compiler #{published_tag}")
-    File.rename(extracted, destination)
+    unless installed?(destination, compiler)
+      begin
+        File.rename(extracted, destination)
+      rescue error : File::Error
+        # Another `zane` may have installed the release since the check.
+        raise error unless installed?(destination, compiler)
+      end
+    end
     progress.done("Installed compiler #{published_tag}")
     CompilerRelease.new(published_tag, compiler.commit, true)
   rescue error : File::Error

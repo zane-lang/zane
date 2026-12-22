@@ -1,5 +1,6 @@
 require "file_utils"
 require "./errors"
+require "./home"
 
 module Zane
   # What `zane` asks of git: a repository's tags, and a checkout of one
@@ -61,7 +62,7 @@ module Zane
     # must not exist, and refuses it unless that is *commit* (spec
     # dependencies.md §4). Nothing is left at *dir* unless it succeeds.
     def self.checkout(url : String, tag : String, commit : String, dir : Path) : Nil
-      Dir.mkdir_p(dir.parent)
+      Home.make(dir.parent)
       partial = dir.parent / ".#{dir.basename}.#{Random::Secure.hex(4)}"
       error = IO::Memory.new
       args = ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",

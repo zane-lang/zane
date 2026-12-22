@@ -412,8 +412,16 @@ module Zane::Commands
         target = Home.dir / "include" / "zane_ffi.h"
         text = File.read(header)
         return if File.file?(target) && File.read(target) == text
-        Dir.mkdir_p(target.parent)
-        File.write(target, text)
+        Home.make(target.parent)
+        # Renamed into place whole, since a compiler that another `zane` runs
+        # may be reading the header.
+        partial = target.parent / ".#{target.basename}.#{Random::Secure.hex(4)}"
+        begin
+          File.write(partial, text)
+          File.rename(partial, target)
+        ensure
+          File.delete?(partial)
+        end
         return
       end
     end

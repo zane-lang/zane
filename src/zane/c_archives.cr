@@ -113,6 +113,10 @@ module Zane
       what = "#{url.partition('?')[0].rpartition('/')[2]} for #{id.rpartition('%')[2]}"
       begin
         Archive.fetch(url, sha256, path, what, settings(dir))
+      rescue error : File::Error
+        # Windows refuses to replace an archive that another `zane` put there
+        # meanwhile and is reading. Its name is its SHA-256, so it serves.
+        raise error unless File.file?(path)
       rescue error : UserError
         raise error if error.message.try(&.starts_with?("security error"))
         raise UserError.new("#{settings(dir)} names a C archive by URL: #{error.message}")

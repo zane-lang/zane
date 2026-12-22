@@ -48,7 +48,10 @@ module Zane
   # ```
   #
   # Each part is made beside where it goes and renamed into place once it is
-  # whole, so one that exists is complete.
+  # whole, so one that exists is complete. A `zane` holds the lock on the file
+  # `.lock` in the version's directory while it changes the entry, so two that
+  # run at once do not make or replace one part together. The operating system
+  # drops the lock of a `zane` that ends early.
   class CacheEntry
     # Where the artifact manifest lies in a library's checkout (§3.1).
     ARTIFACTS = "zane-artifacts.coda"
@@ -79,11 +82,23 @@ module Zane
     # what fixes its content.
     def source(commit : String) : Path
       src = @dir / "src"
-      if Dir.exists?(src)
-        head = Git.head(src)
-        return src if head.starts_with?(commit) || commit.starts_with?(head)
-        FileUtils.rm_rf(src)
-      end
+      return src if at?(src, commit)
+      locked { fetch_source(src, commit) }
+      src
+    end
+
+    # Whether *src* is a checkout of *commit*.
+    private def at?(src : Path, commit : String) : Bool
+      return false unless Dir.exists?(src)
+      head = Git.head(src)
+      head.starts_with?(commit) || commit.starts_with?(head)
+    end
+
+    # Checks *commit* out into *src*, unless another `zane` did so while this
+    # one waited for the lock.
+    private def fetch_source(src : Path, commit : String) : Nil
+      return if at?(src, commit)
+      FileUtils.rm_rf(src)
       progress = Progress.current
       progress.step("Fetching #{name} from #{@url}")
       begin
@@ -94,7 +109,37 @@ module Zane
         raise error
       end
       progress.done("Fetched #{name} from #{@url} (commit #{commit[0, 12]})")
-      src
+    end
+
+    # Runs the block while this process holds the entry's lock, which it waits
+    # for. A second lock on the same entry inside the block would wait forever.
+    private def locked(&)
+      Home.make(@dir)
+      File.open(@dir / ".lock", "a") do |file|
+        begin
+          file.flock_exclusive(blocking: false)
+        rescue IO::Error
+          progress = Progress.current
+          progress.step("Waiting for another zane to finish with #{name}")
+          begin
+            file.flock_exclusive
+          rescue error : IO::Error
+            raise UserError.new("cannot lock #{file.path}: #{error.message}")
+          end
+          progress.done("Another zane finished with #{name}")
+        end
+        yield
+      end
+    end
+
+    # Puts the finished directory *partial* at *built*, with *record* holding
+    # *fields*. The old record goes first, so no record ever describes other
+    # objects than those beside it.
+    private def publish(partial : Path, built : Path, record : Path, fields : Hash(String, String)) : Nil
+      File.delete?(record)
+      FileUtils.rm_rf(built)
+      File.rename(partial, built)
+      write_record(record, fields)
     end
 
     # The release archive's URL and hash for *target*, from the artifact
@@ -152,20 +197,27 @@ module Zane
       record = @dir / "build" / "#{target}.coda"
       wanted = {"commit" => commit, "target" => target, "sha256" => sha256,
                 "zane-version" => toolchain[0], "zane-commit" => toolchain[1]}
+      read = wanted.merge({"arguments" => "read"})
       kept = read_record(record)
-      return nil if kept == wanted.merge({"arguments" => "read"})
+      return nil if kept == read
       return {files(built), true} if Dir.exists?(built) && kept == wanted
 
-      originals = unpacked(target, url, sha256)
-      if files(originals).any? { |f| CacheEntry.arguments?(f) }
-        FileUtils.rm_rf(built)
-        Dir.mkdir_p(record.parent)
-        write_record(record, wanted.merge({"arguments" => "read"}))
-        return nil
+      locked do
+        # Another `zane` may have made them while this one waited.
+        kept = read_record(record)
+        next nil if kept == read
+        next({files(built), true}) if Dir.exists?(built) && kept == wanted
+
+        originals = unpacked(target, url, sha256)
+        if files(originals).any? { |f| CacheEntry.arguments?(f) }
+          FileUtils.rm_rf(built)
+          Home.make(record.parent)
+          write_record(record, read)
+          next nil
+        end
+        rewrite(originals, built, compiler) { |partial| publish(partial, built, record, wanted) }
+        {files(built), false}
       end
-      rewrite(originals, built, compiler)
-      write_record(record, wanted)
-      {files(built), false}
     end
 
     # The name the compiler gives the empty file it writes beside an object
@@ -215,13 +267,14 @@ module Zane
       wanted["write-backs"] = places if places
       wanted["packages"] = packages if packages
       read = wanted.merge({"arguments" => CacheEntry.arguments_hash(arguments)})
-      if File.file?(object)
+      ready = -> {
         kept = read_record(record)
-        return {files(built), true} if kept == wanted || kept == read
-      end
+        File.file?(object) && (kept == wanted || kept == read)
+      }
+      return {files(built), true} if ready.call
 
       source(commit)
-      Dir.mkdir_p(dir)
+      Home.make(dir)
       partial = dir / ".#{slot}.#{Random::Secure.hex(4)}"
       Dir.mkdir(partial)
       progress = Progress.current
@@ -229,9 +282,9 @@ module Zane
       yield partial / object.basename
       progress.done("Compiled #{name} from source for #{target}")
       reads = files(partial).any? { |f| CacheEntry.arguments?(f) }
-      FileUtils.rm_rf(built)
-      File.rename(partial, built)
-      write_record(record, reads ? read : wanted)
+      # The compile runs without the lock, since its block may prepare other
+      # packages. A `zane` that compiled the same object meanwhile keeps its own.
+      locked { publish(partial, built, record, reads ? read : wanted) unless ready.call }
       {files(built), false}
     ensure
       FileUtils.rm_rf(partial) if partial && Dir.exists?(partial)
@@ -268,8 +321,9 @@ module Zane
     # packages the compiler stamps as it stamps the objects (compiler
     # docs/design/ffi.md F15). `objects` never hands it an archive that
     # holds the compiler's marker of a read of the build's arguments, which
-    # is no object.
-    private def rewrite(originals : Path, built : Path, compiler : Compiler) : Nil
+    # is no object. The files are made beside *built*, in a directory that
+    # the block receives and puts in place.
+    private def rewrite(originals : Path, built : Path, compiler : Compiler, & : Path ->) : Nil
       partial = built.parent / ".#{built.basename}.#{Random::Secure.hex(4)}"
       stamp = @url.stamp(@tag)
       originals_files = files(originals)
@@ -287,8 +341,7 @@ module Zane
         rewritten.add(1)
       end
       progress.done("Rewrote #{name}'s objects with its stamp")
-      FileUtils.rm_rf(built)
-      File.rename(partial, built)
+      yield partial
     ensure
       FileUtils.rm_rf(partial) if partial && Dir.exists?(partial)
     end

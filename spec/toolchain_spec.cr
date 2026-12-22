@@ -315,6 +315,25 @@ describe Zane::Toolchain do
     end
   end
 
+  it "uses the release another installation put in place while this one downloaded it" do
+    with_toolchains do |registry|
+      registry.publish("v1.0")
+      download = Zane::Archive.download
+      other = nil
+      Zane::Archive.download = ->(url : String, path : Path) {
+        if url.ends_with?(".tar.gz") && other.nil?
+          other = -1
+          other = toolchain_command("install")[0]
+        end
+        download.call(url, path)
+      }
+      status, _, error = toolchain_command("install")
+      error.should eq ""
+      {status, other}.should eq({0, 0})
+      Dir.children(Zane::Home.toolchains).should eq ["v1.0"]
+    end
+  end
+
   it "rejects a latest release that is missing or whose tag is no compiler version" do
     with_toolchains do |registry|
       {nil => "has no published release", "../../escape" => "is not a compiler version"}.each do |latest, message|
