@@ -388,9 +388,9 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   extra compiler. When the compiler cannot read a `c.coda`, the build that
   follows reports the error; `fetch`, which runs none, reports it itself.
   The compiler hashes a stored archive again each time it reads one. When a
-  run fails, `zane` hashes the archives that run took from the cache, and
-  removes and names each one that has changed, so the next run downloads it
-  again. `add`, `update` and `dev` download none.
+  run fails, `zane` hashes the archives the command gave the compiler, and
+  removes and names each one that has changed, so the next run, in the same
+  command or a later one, downloads it again. `add`, `update` and `dev` download none.
 - **Rewriting.** `zanec --rewrite` (§5) turns each object's placeholder into
   the package's stamp, into `build/<target>/`, and stamps the packages of
   the file of C module hashes beside them. Last, `zane` writes

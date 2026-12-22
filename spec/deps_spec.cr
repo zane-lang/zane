@@ -1789,6 +1789,36 @@ describe Zane::CArchives do
     end
   end
 
+  it "downloads an archive it removed again for the next package the command builds" do
+    with_registry do |registry, project|
+      add_library(project)
+      File.write(project / "lib" / "geo" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      Dir.mkdir_p(project / "lib" / "shape")
+      File.write(project / "lib" / "shape" / "shape.zn", "package shape;\n")
+      Dir.mkdir_p(project / "test" / "shape")
+      File.write(project / "test" / "shape" / "main.zn", "package test;\n")
+      zane(["fetch"], project)[0].should eq 0
+      File.write(c_archive_path("for all"), "changed")
+      status, output, _ = zane(["test"], project)
+      status.should eq 1
+      output.should contain "1 of 2 test packages failed: geo"
+      File.read(c_archive_path("for all")).should eq "for all"
+    end
+  end
+
+  it "removes an archive that changed after the command itself downloaded it" do
+    with_registry do |registry, project|
+      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      archives = Zane::CArchives.new
+      flags = ["--package", "app=#{project / "bin" / "app"}"]
+      archives.flags(flags, Zane::Target::HOST) { Zane::Compiler.new(DEPS_ZANEC) }
+      archives.remove_changed.should be_empty
+      File.write(c_archive_path("for all"), "changed")
+      archives.remove_changed.size.should eq 1
+      File.exists?(c_archive_path("for all")).should be_false
+    end
+  end
+
   it "is listed, and cleaned, with the package cache" do
     with_registry do |registry, project|
       File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))

@@ -22,8 +22,8 @@ module Zane
     MARK = "#sha256="
 
     @listed = Set({String, String}).new
-    # The archives this command found in the cache and did not download.
-    @found = Set(String).new
+    # The archives this command gave the compiler.
+    @used = Set(String).new
 
     def initialize(@dir : Path = Home.archives)
     end
@@ -48,12 +48,15 @@ module Zane
       ["--archives", @dir.to_s]
     end
 
-    # Removes each archive this command found in the cache whose bytes no
+    # Removes each archive this command gave the compiler whose bytes no
     # longer have the SHA-256 it is named by, and returns a message for each.
+    # The packages are then listed again, so a later build of the same command
+    # downloads it again.
     # The compiler refuses such an archive, and a command calls this once a
     # compiler run has failed, so a build that succeeds hashes nothing here.
     def remove_changed : Array(String)
-      changed = @found.map { |sha256| @dir / sha256 }.select { |path| File.file?(path) && SHA256.file(path) != path.basename }
+      changed = @used.map { |sha256| @dir / sha256 }.select { |path| File.file?(path) && SHA256.file(path) != path.basename }
+      @listed.clear unless changed.empty?
       changed.map do |path|
         File.delete?(path)
         "removed the C archive #{path}, which had changed since it was downloaded; run the command again to download it"
@@ -106,10 +109,8 @@ module Zane
     # unless the cache holds it.
     private def provide(sha256 : String, url : String, id : String, dir : String) : Nil
       path = @dir / sha256
-      if File.file?(path)
-        @found << sha256
-        return
-      end
+      @used << sha256
+      return if File.file?(path)
       what = "#{url.partition('?')[0].rpartition('/')[2]} for #{id.rpartition('%')[2]}"
       begin
         Archive.fetch(url, sha256, path, what, settings(dir))
