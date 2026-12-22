@@ -66,7 +66,7 @@ private class Registry
     File.write(file, text)
     url = "https://c.example.com/#{name}.a"
     @downloads[url] = file
-    "archive #{url}#sha256=#{Zane::SHA256.hexdigest(text)} #{pattern}"
+    %(archive "#{url}#sha256=#{Zane::SHA256.hexdigest(text)}" #{pattern})
   end
 
   # Publishes *name* at *tag*, depending on *deps* (each a name and tag
@@ -1755,6 +1755,16 @@ describe Zane::CArchives do
       status.should eq 1
       error.scan("is malformed").size.should eq 1
       expect_raises(Zane::UserError, "could not list the C archives") { zane(["fetch"], project) }
+    end
+  end
+
+  it "leaves a row whose URL is not quoted to the compiler, which refuses it" do
+    with_registry do |registry, project|
+      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all").delete('"')))
+      status, _, error = zane(["build"], project)
+      status.should eq 1
+      error.should contain "since `#` starts a comment"
+      registry.fetched.should be_empty
     end
   end
 

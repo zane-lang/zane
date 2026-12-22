@@ -373,7 +373,9 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   whole if any entry is not a directory or regular file under `build/`.
 - **C archives named by URL.** An `archive` row of a package's `c.coda` may
   name a prebuilt C library by URL and SHA-256
-  ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)).
+  ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)),
+  as in `archive "https://example.org/lib.a#sha256=4f2a…" *`. The value is
+  quoted, since an unquoted `#` starts a comment in a `.coda` file.
   Before a compiler run that reads such a package's C, a check included,
   `zane` has `zanec --url-archives` (§5) list the rows that apply to the
   run's target, downloads each archive the cache lacks as it downloads a

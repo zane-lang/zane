@@ -32,7 +32,8 @@ require "../../src/zane/target"
 #   - In any other run but `--compile-commands`, the fake compiler refuses
 #     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
 #     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
-#     every run.
+#     every run, and one whose URL is not quoted, since an unquoted `#`
+#     starts a comment in Coda.
 # - `--lsp --zane ZANE` logs its arguments, writes `log: ` to standard error
 #   and copies standard input to standard output. With `FAKE_NO_LSP` set, it
 #   prints its usage and exits with 2, as a compiler with no language server
@@ -55,8 +56,14 @@ def url_rows : Array({String, String, String})
       STDERR.puts "fake compiler error: #{settings} is malformed"
       exit 1
     end
-    File.read_lines(settings).map(&.split).select { |row| row[0]? == "archive" && row[1].starts_with?("https://") && File.match?(row[2], target) }
-      .map { |row| {row[1].split("#sha256=").last, row[1], id} }
+    rows = File.read_lines(settings).map(&.split).select { |row| row[0]? == "archive" && row[1].includes?("://") }
+    if bare = rows.find { |row| !row[1].starts_with?('"') }
+      STDERR.puts "fake compiler error: #{settings}: quote #{bare[1]}, since `#` starts a comment"
+      exit 1
+    end
+    rows.select { |row| File.match?(row[2], target) }
+      .map { |row| row[1].strip('"') }
+      .map { |url| {url.split("#sha256=").last, url, id} }
   end
 end
 
