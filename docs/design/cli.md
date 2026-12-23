@@ -46,7 +46,7 @@ entry before it writes anything (§3.1).
 
 When stderr is a terminal and `TERM` is not `dumb`, every command reports its
 slow steps there as they happen: listing a repository's tags or the
-compiler's releases, finding the compiler `init` pins, fetching a package's
+compiler's releases, finding the release `new` takes a template from, fetching a package's
 checkout, downloading, verifying and unpacking an archive, a C archive
 named by URL included,
 rewriting and remapping objects, compiling a dependency or the project's
@@ -77,80 +77,94 @@ colours off. Redirected stderr and dumb terminals get none of this, and see
 
 ## 2. Project commands
 
-### 2.1 `zane init [dir]`
+### 2.1 `zane new <url> <dir>`
 
-Creates a project in `dir`, or in the current directory when `dir` is omitted.
-`dir` is created if it does not exist.
+Creates a project in `dir` from a template of the repository at `url`. `dir`
+is created if it does not exist, and `.` is the current directory. `zane`
+holds no templates of its own, so a new user starts from the templates of
+[`std`](https://github.com/zane-lang/std), whose README gives the command:
 
-The target directory must be empty except for the files a newly created
+```sh
+zane new https://github.com/zane-lang/std hello --template app
+```
+
+A template is a project of its own in the repository's `templates/<name>/`
+([`dependencies.md` §3.3](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#33-project-templates)).
+Its manifest names its own repository by path, as `../..`, so the library's
+CI builds each template against the library's current code.
+
+**Finding the template.** `new` lists the repository's tags with
+`git ls-remote`, as `zane add` does (§3), takes the highest version tag, or
+the tag `--tag` names, and checks it out into the package cache. When the tags
+cannot be listed, `new` takes the highest version whose checkout is already in
+the package cache, or the version `--tag` names, and its closing message names
+the cache as the source. The installers and `zane self update` put the newest
+`std` in the cache (§4.2), so `std`'s templates work offline. With neither,
+`new` fails. `--template` names one of the repository's templates. A
+repository with one template needs no `--template`. For a repository with
+several, `new` asks in a terminal, and otherwise fails and lists them.
+
+**The target directory** must be empty except for the files a newly created
 repository holds: `.git/`, `.github/`, `README*`, `LICENSE*`, `COPYING*`,
 `.gitignore` and `.gitattributes`. Anything else is an error, which lists what
-was found and suggests `zane init <name>`. This stops `zane init` run by mistake
-in a folder of projects from filling that folder with project files.
+was found. This stops `zane new` run by mistake in a folder of projects from
+filling that folder with project files. `new` keeps each file that is already
+there and names the files of the template it left out. It adds the lines of
+the template's `.gitignore` to an existing one.
 
-In a terminal, `init` asks these questions, showing the default for each:
+In a terminal, `new` asks these questions, showing the default for each:
 
-| Question | Default | Written to |
+| Question | Default | Flag |
 |---|---|---|
-| Create the project in `<absolute path>`? | yes | — |
-| Package name | the directory's name, converted to camelCase | the first package's directory |
-| Library or application? | application | whether its first package is in `lib/` or `bin/`; it can add the other later |
-| Version pattern | `v*.+.++` | `version-pattern` |
-| Initialise a Git repository? | yes, unless already inside one | — |
+| Create the project in `<absolute path>`? | yes | `--yes` |
+| Template, when the repository has several | none | `--template` |
+| Package name | the directory's name, converted to camelCase | `--name` |
+| Version pattern | the template's | `--version-pattern` |
+| Initialise a Git repository? | yes, unless already inside one | `--no-git` |
 
-The name must be a valid package name
+`--yes` accepts every default. When standard input is not a terminal, `new`
+asks nothing: it uses the flags and defaults, and fails if a default cannot be
+worked out. The name must be a valid package name
 ([`lexical.md` §3](https://github.com/zane-lang/spec/blob/main/spec/lexical.md)).
 The version-pattern question explains the pattern in one line, because the
 spec fixes the pattern when the project is created
 ([`dependencies.md` §2.1](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#21-manifest-zanecoda)).
 
-Every question has a flag: `--name`, `--lib` / `--app`, `--version-pattern`,
-`--no-git`, and `--yes` to accept every default. When standard input is not a
-terminal, `init` asks nothing: it uses the flags and defaults, and fails if a
-default cannot be worked out.
+**What `new` writes** is a copy of the template with these changes:
 
-The project is pinned to the newest compiler installed (§4.1), so `init` works
-offline, or to the compiler `--zane-version` names, when that compiler is
-installed. Its tag becomes `zane-version`, and the commit its toolchain record
-names becomes the lock file's `zane-commit`.
+- **The package named like the template gets the project's name.** `new`
+  renames its directory in `lib/` or `bin/`, its test package's directory, and
+  the source file `<template>.zn` in either. In every source file it rewrites
+  the `package`, `import` and `export` lines that name the package, and the
+  qualifier `<template>$` in a file whose import allows it. It leaves strings
+  and comments as they are.
+- **The dependency on the template's repository is pinned** to the release the
+  template came from: the row's path becomes `release` when that release
+  publishes prebuilt objects for this machine, and `source` otherwise, and the
+  lock file gets the URL, as given to `new`, and the commit. The other
+  dependencies keep the template's pins, which its author built it with.
+- **`zane-version`** becomes the newest installed compiler that has the major
+  of the template's `zane-version` and is no older (§4.1). With none
+  installed, it stays the template's, whose commit the template's lock file
+  holds, and `new` prints the command that installs it. `--zane-version` names
+  another compiler, held to the same rule.
+- **`version-pattern`** becomes the answer to the question above.
+- **`.gitignore`** gets `out/` and `compile_commands.json` where it lacks
+  them.
 
-With no compiler installed, or without the named compiler, `init` looks the release up
-online instead, by listing the tags of `zane-lang/compiler` with
-`git ls-remote`, so it needs no API access: the highest `vMAJOR.MINOR` tag, or
-the tag `--zane-version` names, becomes `zane-version`, and the commit that tag
-points to becomes `zane-commit`. With no release published, `init` fails.
-Either way, `init` reports which compiler it pinned and where it found it.
+`new` makes the whole project in a temporary directory first, and holds it to
+the rules of a project. So a template it cannot use, a name that another of
+the template's packages has, or a cancelled question leaves `dir` untouched,
+though the package cache may by then hold the checkout. `new` refuses a
+template that
 
-The project depends on [`std`](https://github.com/zane-lang/std), whose `core`
-shelf the code `init` writes imports, as `import std.core$`. `init` lists the tags of
-`https://github.com/zane-lang/std` with `git ls-remote`, as `zane add` does
-(§3), pins the highest version tag, compiled from source, and checks it out
-into the package cache, as `zane add --from-source` and the next build would.
-When `std` cannot be reached, `init` pins instead the highest version tag
-whose checkout is already in the package cache, which the installers and
-`zane self update` put there (§4.2), so `init` works offline. With neither,
-`init` fails, writes nothing, and suggests `zane self install-std` or
-`--no-std`. `init` also refuses, writing no project files, a `std` the
-project could not build with, though the package cache may by then hold its
-checkout: one without a public `core` shelf, which the code it writes
-imports, and one whose `zane-version` needs a newer compiler than the pinned compiler, or
-another major. `--no-std` skips `std`: the project then has no dependency, and
-its code uses only the intrinsics.
+- has no package of its own name in `lib/` or `bin/`, or has a dependency
+  whose key is that name;
+- depends by path on anything other than its own repository, since the new
+  project could not reach that path; or
+- holds a symbolic link, which could lead out of the template.
 
-`init` writes nothing until every question is answered, so cancelling leaves the
-directory untouched. It then writes:
-
-- `zane.coda`, with `zane-version` and `version-pattern`, and a `deps` table
-  holding `std` (`from source`), empty under `--no-std`;
-- `zane-lock.coda`, holding `zane-commit` and a `resolutions` table holding
-  `std`'s URL and commit, empty under `--no-std`;
-- for an application, `bin/<name>/main.zn`, a program package with a `main`
-  that prints `hello world`;
-- for a library, `lib/<name>/<name>.zn`, a library package with one public
-  example function, and `test/<name>/main.zn`, a test package whose `main`
-  imports it, checks that function and aborts when the check fails
-  ([`packages.md` §2.1 and §7](https://github.com/zane-lang/spec/blob/main/spec/packages.md#21-a-projects-packages-live-in-lib-bin-and-test));
-- `.gitignore` listing `out/`, appended to if one exists.
+`new` runs no code of the template.
 
 ### 2.2 `zane check`
 
@@ -168,7 +182,7 @@ editor's C language server (clangd) reads, so a binding's C sees
 `<zane_ffi.h>` and the `include` and `define` rows of its `c.coda`. Each
 build's database comes from `zanec --compile-commands`, and `zane` merges
 them, each source once; what a build cannot list is left to the check to
-report. `zane init` puts the file in `.gitignore`. `check` also copies
+report. `zane new` puts the file in `.gitignore`. `check` also copies
 `zane_ffi.h` to `include/` of zane's home (`~/.zane/include`), a path that
 does not move, for an editor set up by hand. It works from
 any directory inside the project, as every command below does: `zane` looks
@@ -510,7 +524,7 @@ once both compile it, and the cache keeps one of the objects.
 | `zane toolchain install [tag]` | Installs the latest published compiler release, or the tag named, into the shared toolchain directory (§4.1). Works outside a project. |
 | `zane toolchain update [tag] [--accept-tag-move]` | Installs the tag named, or else the newest release of the project's major, found by listing the tags of `zane-lang/compiler` with `git ls-remote`, as `install` does, then moves the project's compiler pin to it: `zane-version` and `zane-commit` together. Resolves the project's graph with that pin first, as `update` does (§3), so a pin older than a package's `zane-version`, or of another major, is refused and nothing is written. It compiles nothing, so a dependency the new compiler cannot build as pinned does not stop it: `zane update` then moves that dependency to a version the compiler builds, and the next build compiles them. When the tag named is the project's current `zane-version`, and that tag now points to another commit than `zane-commit`, the tag has moved: without the flag, `zane toolchain update` refuses it with a security error. |
 | `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
-| `zane self install-std` | Puts the newest `std` in the package cache, for `zane init` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
+| `zane self install-std` | Puts the newest `std` in the package cache, for `zane new` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
 | `zane cache list` / `path` / `clean [--stale]` | Lists each version in `~/.zane/packages` with the targets its objects are ready for and its size, then each C archive in `~/.zane/archives` (§3.1) with its SHA-256 and size; prints the directory of the versions; or empties both directories. With `--stale`, removes only what no build uses: the parts an interrupted fetch left beside where they go, in both, and rewritten objects without their record. |
 | `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
 
@@ -573,7 +587,7 @@ release of [`std`](https://github.com/zane-lang/std) in the package cache, as
 checks out the highest version tag into the package cache (`packages/` in
 `~/.zane`, or in `ZANE_HOME`), where
 `zane add --from-source` would, unless that checkout is there already. This is
-what `zane init` falls back to offline (§2.1). The installers run
+what `zane new` falls back to offline (§2.1). The installers run
 `zane self install-std` once the binary is in place. A failure there is only
 warned of, since the CLI is installed either way. An older `zane`, which does
 not do this, updates itself without it, so after updating from one, run
@@ -714,7 +728,7 @@ subpackage it tests
 
 ## 6. Phases
 
-1. **Local projects.** `init`, `check`, `build`, `run`, `clean`, and the
+1. **Local projects.** `new`, `check`, `build`, `run`, `clean`, and the
    `zanec` flags of §5. No dependencies, so a project uses the storage
    primitives (`@primitives$`) directly, as the compiler's test fixtures do.
 2. **Dependencies.** `add`, `remove`, `update`, `dev`, `remap`, `fetch`,
@@ -725,8 +739,7 @@ subpackage it tests
    Built.
 5. **Layout and tests.** The `lib/`, `bin/` and `test/` layout with
    subpackages, programs per directory of `bin/`, `test`, the `test-deps`
-   block, `add --test`, `tree --test`, and the packages `init` writes (§2.5).
-   Built.
+   block, `add --test` and `tree --test` (§2.5). Built.
 6. **Inspection.** `inspect` and its six views, with `--optimize` and
    `--target` for the views of a build (§4). Built.
 7. **Editors.** `builds` and `lsp`, which start the compiler's language

@@ -1,6 +1,8 @@
 require "../self_update"
 require "../progress"
 require "../home"
+require "../package_release"
+require "../package_url"
 require "../std"
 
 module Zane::Commands
@@ -17,8 +19,8 @@ module Zane::Commands
     def run : Int32
       case
       when @args == ["install-std"]
-        pin = Progress.run(@error) { Std.fetch(@std_url, @packages) }
-        @output.puts "std #{pin.tag} is in the package cache, for `zane init`."
+        pin = Progress.run(@error) { PackageRelease.fetch(PackageUrl.parse(@std_url), packages: @packages) }
+        @output.puts "std #{pin.tag} is in the package cache, for `zane new`."
       when @args.first? == "update" && @args.size <= 2
         result = Progress.run(@error) { |progress| SelfUpdate.run(@args[1]?, progress: progress) }
         self.class.describe(result, @output)
@@ -32,14 +34,14 @@ module Zane::Commands
     # Puts the newest std in the package cache after an update. The update
     # has succeeded whether or not this does, so a failure is only warned of.
     private def install_std : Nil
-      pin = Progress.run(@error) { Std.fetch(@std_url, @packages) }
-      @output.puts "std #{pin.tag} is in the package cache, for `zane init`."
+      pin = Progress.run(@error) { PackageRelease.fetch(PackageUrl.parse(@std_url), packages: @packages) }
+      @output.puts "std #{pin.tag} is in the package cache, for `zane new`."
     rescue error : UserError | File::Error | IO::Error
       @error.puts "zane: warning: cannot put the newest std in the package cache: #{error.message}"
-      if found = Std.cached(@std_url, @packages)
-        @error.puts "`zane init` uses std #{found.tag}, already there, offline; `zane self install-std` tries again."
+      if found = PackageRelease.cached(PackageUrl.parse(@std_url), packages: @packages)
+        @error.puts "`zane new` uses std #{found.tag}, already there, offline; `zane self install-std` tries again."
       else
-        @error.puts "No std is in the package cache, so `zane init` needs to reach std, or --no-std; " \
+        @error.puts "No std is in the package cache, so `zane new` needs to reach std to use its templates; " \
                     "`zane self install-std` tries again."
       end
     end

@@ -7,7 +7,7 @@ module Zane
   # dependency commands write, and always together (spec dependencies.md
   # §2.3).
   module ProjectFiles
-    # How the files `zane` writes are indented, as `zane init` writes them.
+    # How the files `zane` writes are indented, as in the spec's examples.
     INDENT = "    "
 
     # Edits the manifest in *root* with *manifest* and, when given, the lock
