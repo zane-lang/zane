@@ -77,6 +77,9 @@ module Zane
         next if own?(dep)
         refuse("its dependency `#{dep.key}` comes from #{dep.from}, which is not the repository's own project")
       end
+      unless @manifest.all_deps.any? { |dep| own?(dep) }
+        refuse("it does not depend on its own repository, with `../..` as the row's `from`")
+      end
     end
 
     # Whether *dep* is the template's dependency on the project of its own
@@ -121,16 +124,19 @@ module Zane
       end
     end
 
-    # Renames the template's own package in every source file under *dir*.
-    private def rewrite(dir : Path, name : String) : Nil
+    # Renames the template's own package in every source file under *dir*. Only
+    # the files directly in its directories, *own*, declare it, and other files
+    # import it only when it is a shelf. A template whose package is in `bin/`
+    # may have a subpackage of the same name, which keeps its name.
+    private def rewrite(dir : Path, name : String, own : Path = dir / name) : Nil
       return unless Dir.exists?(dir)
       Dir.children(dir).each do |entry|
         path = dir / entry
         if File.directory?(path)
-          rewrite(path, name)
+          rewrite(path, name, own)
         elsif entry.ends_with?(".zn")
           source = File.read(path)
-          renamed = SourceRename.apply(source, @name, name)
+          renamed = SourceRename.apply(source, @name, name, declared: dir == own, imported: @library)
           File.write(path, renamed) unless renamed == source
         end
       end

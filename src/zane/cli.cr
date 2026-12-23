@@ -16,8 +16,9 @@ module Zane::CLI
     usage: zane <command> [arguments]
 
       new <url> <dir>        create a project in dir from a template of the repository at url,
-                             at its newest tag; takes --template NAME, --tag TAG and
-                             --name NAME
+                             at its newest tag; takes --template NAME, --tag TAG,
+                             --name NAME, --version-pattern PATTERN,
+                             --zane-version TAG, --no-git and --yes
       check                  check the project without building it
       build [program]        build every program and plugin in bin/, or the one named,
                              into out/

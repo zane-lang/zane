@@ -10,22 +10,28 @@ module Zane
     # (spec lexical.md §7.1), and a comment at the end of its line.
     TOKEN = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|[\p{L}_][\p{L}\p{N}_]*|\s+|./m
 
+    # What may stand between two tokens: white space and comments.
+    TRIVIA = /(?:\s|\/\/[^\n]*)*/
+
     # What follows a package's name where the name qualifies a member: `$`,
     # after the argument list of an instance (packages.md §3.10).
-    QUALIFIES = /\s*(\[(?:[^\[\]]|(?1))*\])?\s*\$/
+    QUALIFIES = /#{TRIVIA}(\[(?:[^\[\]]|(?1))*\])?#{TRIVIA}\$/
 
     # What follows the name in an import that lets the file qualify members
     # with it: the end of the line's declaration.
-    PLAIN = /\s*(\[(?:[^\[\]]|(?1))*\])?\s*;/
+    PLAIN = /#{TRIVIA}(\[(?:[^\[\]]|(?1))*\])?#{TRIVIA};/
 
-    # *source* with the package *old* renamed to *new*.
-    def self.apply(source : String, old : String, new : String) : String
-      qualified = qualified?(source, old)
+    # *source* with the package *old* renamed to *new*: in its `package`
+    # declarations when *declared*, and in the `import` and `export` lines and
+    # the qualifiers when *imported*.
+    def self.apply(source : String, old : String, new : String, declared : Bool = true, imported : Bool = true) : String
+      qualified = imported && qualified?(source, old)
       rewrite(source) do |name, before, keyword, scanner|
         next name unless name == old
         rest = scanner.rest
         # A name followed by `.` in an import path is a dependency's key.
-        path = keyword && !rest.matches?(/\A\s*\./)
+        named = keyword == "package" ? declared : imported
+        path = keyword && named && !rest.matches?(/\A#{TRIVIA}\./)
         use = qualified && !{".", "$", ":", "!", "@"}.includes?(before) && rest.matches?(/\A#{QUALIFIES}/)
         path || use ? new : name
       end

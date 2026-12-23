@@ -170,7 +170,8 @@ module Zane::Commands
     end
 
     # Copies the project in *staged* into *root*, and returns the files it
-    # left out because *root* already holds them. The lines of the template's
+    # left out because *root* already holds them. A symbolic link counts as
+    # held, wherever it leads, so nothing is written outside *root*. The lines of the template's
     # `.gitignore` are added to one that exists.
     private def install(staged : Path, root : Path) : Array(String)
       Dir.mkdir_p(root)
@@ -182,7 +183,9 @@ module Zane::Commands
     private def copy_missing(from : Path, to : Path, prefix : String, kept : Array(String)) : Nil
       Dir.children(from).sort.each do |entry|
         source, target, shown = from / entry, to / entry, "#{prefix}#{entry}"
-        if File.directory?(source)
+        if File.symlink?(target)
+          kept << shown
+        elsif File.directory?(source)
           if File.exists?(target) && !File.directory?(target)
             kept << "#{shown}/"
           else
@@ -219,6 +222,9 @@ module Zane::Commands
     private def check_target(root : Path) : Nil
       return unless File.exists?(root)
       raise UserError.new("#{root} exists and is not a directory") unless File.directory?(root)
+      if File.symlink?(root / ".gitignore")
+        raise UserError.new("#{root / ".gitignore"} is a symbolic link, which git does not follow; replace it with a file")
+      end
       others = Dir.children(root).reject { |e| ALLOWED.any?(&.matches?(e)) }.sort
       return if others.empty?
       raise UserError.new(<<-MSG.chomp)

@@ -120,8 +120,9 @@ zane run
 
 `zane new` creates a project from a template that a repository offers, here
 the template `app` of [`std`](https://github.com/zane-lang/std), which holds
-the `core` package. The project pins the newest installed compiler and the
-newest `std`, and has a program in `bin/hello/main.zn`; `zane run` builds it
+the `core` package. The project pins the newest installed compiler that the
+template can be built with, or the template's own compiler when none is
+installed, and the newest `std`. It has a program in `bin/hello/main.zn`; `zane run` builds it
 and prints `hello world`. To try the example above, replace `bin/hello/main.zn`
 with it (keeping `package hello;` as its first line).
 

@@ -109,7 +109,9 @@ repository holds: `.git/`, `.github/`, `README*`, `LICENSE*`, `COPYING*`,
 `.gitignore` and `.gitattributes`. Anything else is an error, which lists what
 was found. This stops `zane new` run by mistake in a folder of projects from
 filling that folder with project files. `new` keeps each file that is already
-there and names the files of the template it left out. It adds the lines of
+there and names the files of the template it left out. A symbolic link counts
+as such a file, so `new` writes nothing outside `dir`; a `.gitignore` that is
+one is an error. It adds the lines of
 the template's `.gitignore` to an existing one.
 
 In a terminal, `new` asks these questions, showing the default for each:
@@ -137,7 +139,7 @@ spec fixes the pattern when the project is created
   the source file `<template>.zn` in either. In every source file it rewrites
   the `package`, `import` and `export` lines that name the package, and the
   qualifier `<template>$` in a file whose import allows it. It leaves strings
-  and comments as they are.
+  and comments as they are, and a subpackage that has the template's name.
 - **The dependency on the template's repository is pinned** to the release the
   template came from: the row's path becomes `release` when that release
   publishes prebuilt objects for this machine, and `source` otherwise, and the
@@ -158,6 +160,7 @@ the template's packages has, or a cancelled question leaves `dir` untouched,
 though the package cache may by then hold the checkout. `new` refuses a
 template that
 
+- does not depend on its own repository by path;
 - has no package of its own name in `lib/` or `bin/`, or has a dependency
   whose key is that name;
 - depends by path on anything other than its own repository, since the new
@@ -728,10 +731,10 @@ subpackage it tests
 
 ## 6. Phases
 
-1. **Local projects.** `new`, `check`, `build`, `run`, `clean`, and the
-   `zanec` flags of §5. No dependencies, so a project uses the storage
+1. **Local projects.** `check`, `build`, `run`, `clean`, and the `zanec` flags
+   of §5. No dependencies, so a project uses the storage
    primitives (`@primitives$`) directly, as the compiler's test fixtures do.
-2. **Dependencies.** `add`, `remove`, `update`, `dev`, `remap`, `fetch`,
+2. **Dependencies.** `new`, which fetches a template's repository, `add`, `remove`, `update`, `dev`, `remap`, `fetch`,
    `tree`, and the cache (§3, §3.1). Built.
 3. **Releases.** `release` and `release upload`, and cross-compilation.
 4. **Toolchains.** `toolchain install [tag]` and `toolchain update [tag]`,

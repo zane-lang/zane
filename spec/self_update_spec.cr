@@ -82,6 +82,22 @@ private def leftovers(registry : CliRegistry) : Array(String)
 end
 
 describe Zane::SelfUpdate do
+  # `self update` takes the asset of this host, which some hosts do not have.
+  if Zane::SelfUpdate.asset
+    it "succeeds with a warning when std cannot be put in the package cache" do
+      with_cli_releases("v0.2") do |registry|
+        registry.publish("v0.2")
+        output, error = IO::Memory.new, IO::Memory.new
+        # Nothing serves a repository there, so git fails without the network.
+        command = Zane::Commands::SelfCommand.new(["update"], output, error, "https://localhost/std", registry.dir / "packages")
+        command.run.should eq 0
+        output.to_s.should contain "zane v0.2 is already installed"
+        error.to_s.should contain "zane: warning: cannot put the newest std in the package cache"
+        error.to_s.should contain "No std is in the package cache"
+      end
+    end
+  end
+
   it "replaces the binary with the latest release, verified, and leaves nothing beside it" do
     with_cli_releases do |registry|
       registry.publish("v0.2")

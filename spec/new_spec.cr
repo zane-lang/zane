@@ -227,6 +227,11 @@ describe Zane::SourceRename do
       ZANE
   end
 
+  it "reads past comments between the name and what follows it" do
+    source = "import lib // why\n;\nInt f() => lib // here\n$x;\nimport lib // key\n.core;\n"
+    Zane::SourceRename.apply(source, "lib", "geo").should eq "import geo // why\n;\nInt f() => geo // here\n$x;\nimport lib // key\n.core;\n"
+  end
+
   it "keeps a qualifier that names another package" do
     source = "package test;\r\nimport std.lib;\r\nimport lib as mine;\r\nInt f() => lib$x + mine$y;\r\n"
     Zane::SourceRename.apply(source, "lib", "geo").should eq source.sub("import lib as", "import geo as")
@@ -495,7 +500,62 @@ describe Zane::Commands::New do
     end
   end
 
+  it "refuses a template that does not depend on its own repository" do
+    with_tmp do |tmp|
+      std = copy_std("alone-#{Random::Secure.hex(4)}")
+      dir = File.join(STD_ROOT, Path[std].basename)
+      manifest = File.join(dir, "templates", "app", "zane.coda")
+      File.write(manifest, File.read(manifest).sub("../..", "source"))
+      git("commit", "-q", "-a", "-m", "alone", dir: dir)
+      git("tag", "v0.11", dir: dir)
+      expect_raises(Zane::UserError, "it does not depend on its own repository") do
+        new_project([(tmp / "app").to_s, "--template", "app"], url: std)
+      end
+      File.exists?(tmp / "app").should be_false
+    end
+  end
+
+  it "keeps a subpackage that has the name of the template's program" do
+    with_tmp do |tmp|
+      std = copy_std("nested-#{Random::Secure.hex(4)}")
+      dir = File.join(STD_ROOT, Path[std].basename)
+      helpers = Path[dir] / "templates" / "app" / "lib" / "helpers"
+      Dir.mkdir_p(helpers / "app")
+      File.write(helpers / "helpers.zn", "package helpers;\n\nimport app;\n\nInt f() => app$x();\n")
+      File.write(helpers / "app" / "app.zn", "package app;\n")
+      git("add", "-A", dir: dir)
+      git("commit", "-q", "-m", "nested", dir: dir)
+      git("tag", "v0.11", dir: dir)
+      new_project([(tmp / "demo").to_s, "--template", "app", "--no-git"], url: std)
+      File.read(tmp / "demo" / "bin" / "demo" / "main.zn").should start_with "package demo;"
+      File.read(tmp / "demo" / "lib" / "helpers" / "helpers.zn").should eq File.read(helpers / "helpers.zn")
+      File.read(tmp / "demo" / "lib" / "helpers" / "app" / "app.zn").should eq "package app;\n"
+    end
+  end
+
   {% unless flag?(:win32) %}
+    it "writes nothing through a symbolic link in the directory" do
+      with_tmp do |tmp|
+        root, outside = tmp / "app", tmp / "outside"
+        Dir.mkdir_p(root)
+        File.symlink(outside, root / "README.md")
+        new_project([root.to_s, "--template", "app", "--no-git"]).should contain "The template also has README.md"
+        File.exists?(outside).should be_false
+      end
+    end
+
+    it "refuses a directory whose .gitignore is a symbolic link" do
+      with_tmp do |tmp|
+        root, outside = tmp / "app", tmp / "outside"
+        Dir.mkdir_p(root)
+        File.write(outside, "mine\n")
+        File.symlink(outside, root / ".gitignore")
+        expect_raises(Zane::UserError, "is a symbolic link") { new_project([root.to_s, "--template", "app"]) }
+        File.read(outside).should eq "mine\n"
+        Dir.children(root).should eq [".gitignore"]
+      end
+    end
+
     it "refuses a template with a symbolic link, and writes nothing" do
       with_tmp do |tmp|
         std = copy_std("link-#{Random::Secure.hex(4)}")
