@@ -7,8 +7,6 @@ module Zane
     # lexical.md §3, §4.1).
     NAME = /\A[a-z][A-Za-z0-9]*\z/
 
-    DEFAULT_VERSION_PATTERN = "v*.+.++"
-
     # The name every test package declares (spec packages.md §7.1).
     TEST_PACKAGE = "test"
 

@@ -113,37 +113,63 @@ LLVM yourself.
 ## Your first project
 
 ```sh
-zane init hello --yes
+zane new https://github.com/zane-lang/std hello --template app
 cd hello
 zane run
 ```
 
-`zane init` creates a project that pins the newest installed compiler and the
-newest [`std`](https://github.com/zane-lang/std), which holds the `core`
-package, with a program in `bin/hello/main.zn`; `zane run` builds it and
-prints `hello world`. To try the example above, replace `bin/hello/main.zn`
+`zane new` creates a project from a template that a repository offers, here
+the template `app` of [`std`](https://github.com/zane-lang/std), which holds
+the `core` package. The project pins the newest installed compiler that the
+template can be built with, or the template's own compiler when none is
+installed, and the newest `std`. It has a program in `bin/hello/main.zn`; `zane run` builds it
+and prints `hello world`. To try the example above, replace `bin/hello/main.zn`
 with it (keeping `package hello;` as its first line).
 
 The installer and `zane self update` keep the newest `std` in zane's package
-cache, so `zane init` falls back to it when it cannot reach GitHub; with
-neither, `zane init` stops with an error that names the missing `std`. After
+cache, so `zane new` falls back to it when it cannot reach GitHub. After
 updating from a `zane` older than this, run `zane self install-std` once.
-`zane init --no-std` creates a project with no dependency, whose code uses
-only the compiler's intrinsics.
 
 A **library** project keeps its code in `lib/` and its tests in `test/`:
 
 ```sh
-zane init geometry --lib --name math --yes
+zane new https://github.com/zane-lang/std geometry --template lib --name math
 cd geometry
 zane test
 ```
+
+Other libraries offer templates too, which start a project that already
+depends on the library. This command starts an audio plugin with
+[`clap`](https://github.com/zane-lang/clap):
+
+```sh
+zane new https://github.com/zane-lang/clap gain
+```
+
+### Offering a template
+
+A template is a project in your repository's `templates/<name>/`, with its own
+`zane.coda` and `zane-lock.coda`, and a package called `<name>` in `lib/` or
+`bin/`, which `zane new` names after the new project. It depends on your
+library by path:
+
+```text
+deps [
+    key       version  from
+    geometry  v1.2     ../..
+]
+```
+
+So `zane build` in `templates/<name>/` builds the template against your
+library's current code, and your CI can check it before each release.
+`zane new` replaces the path, the version and the locked commit with those of
+the release it takes the template from.
 
 ## Everyday commands
 
 | Command | Effect |
 |---|---|
-| `zane init [dir]` | Create a project (`--lib` for a library) |
+| `zane new <url> <dir>` | Create a project from a template of the repository at `url` |
 | `zane check` | Type-check the project without building it |
 | `zane build [program]` | Build the programs and plugins in `bin/` into `out/`; a plugin needs a compiler with `--root-kind` ([`cli.md`](docs/design/cli.md) §2.3) |
 | `zane run [program]` | Build a program and run it |

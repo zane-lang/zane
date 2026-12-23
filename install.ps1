@@ -66,7 +66,7 @@ try {
     if (($env:Path -split ';') -notcontains $InstallDir) { $env:Path += ";$InstallDir" }
     Write-Host "Installed zane $Version at $destination"
     # std goes into the package cache as `zane add` puts it there, so that
-    # `zane init` can use it when it cannot reach std.
+    # `zane new` can use its templates when it cannot reach std.
     $stdInstalled = $false
     try {
         & $destination self install-std

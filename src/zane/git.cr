@@ -65,8 +65,10 @@ module Zane
       Home.make(dir.parent)
       partial = dir.parent / ".#{dir.basename}.#{Random::Secure.hex(4)}"
       error = IO::Memory.new
-      args = ["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1",
-              "--branch", tag, url, partial.to_s]
+      # Files are checked out as the commit holds them, also where git is set
+      # up to convert line endings, since `zane new` copies them.
+      args = ["-c", "advice.detachedHead=false", "-c", "core.autocrlf=false", "-c", "core.eol=lf",
+              "clone", "--quiet", "--depth", "1", "--branch", tag, url, partial.to_s]
       unless run(args, Process::Redirect::Close, error).success?
         raise UserError.new("cannot fetch #{url} at #{tag}:\n#{error.to_s.strip}")
       end

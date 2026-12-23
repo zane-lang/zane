@@ -1,12 +1,13 @@
 require "./version"
 require "./errors"
 require "./progress"
+require "./std"
 require "./commands/build"
 require "./commands/cache"
 require "./commands/deps"
-require "./commands/init"
 require "./commands/inspect"
 require "./commands/lsp"
+require "./commands/new"
 require "./commands/self"
 require "./commands/toolchain"
 
@@ -14,7 +15,10 @@ module Zane::CLI
   USAGE = <<-TEXT
     usage: zane <command> [arguments]
 
-      init [dir]             create a project in dir, or in the current directory
+      new <url> <dir>        create a project in dir from a template of the repository at url,
+                             at its newest tag; takes --template NAME, --tag TAG,
+                             --name NAME, --version-pattern PATTERN,
+                             --zane-version TAG, --no-git and --yes
       check                  check the project without building it
       build [program]        build every program and plugin in bin/, or the one named,
                              into out/
@@ -45,9 +49,11 @@ module Zane::CLI
       toolchain install [version]  install the latest compiler release, or the version named
       toolchain update [version]   install it, and build the project with it from now on
       self update [version]  replace this zane with the latest release, or the version named
-      self install-std       put the newest std in the package cache, for `zane init` offline
+      self install-std       put the newest std in the package cache, for `zane new` offline
       help                   show this text
       version                show the version of zane
+
+    To create your first project, run `#{Std::NEW}`.
 
     The commands still to come are designed in https://zane-lang.org/tools/design/cli.
     TEXT
@@ -65,8 +71,8 @@ module Zane::CLI
       when "version", "--version"
         stdout.puts "zane #{VERSION}"
         0
-      when "init"
-        Commands::Init.new(args[1..], stdin, stdout, interactive).run
+      when "new"
+        Commands::New.new(args[1..], stdin, stdout, interactive).run
         0
       when "check"     then Commands::Check.new(args[1..], stdout, stderr).run
       when "build"     then Commands::Build.new(args[1..], stdout, stderr).run

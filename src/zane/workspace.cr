@@ -3,6 +3,7 @@ require "./errors"
 require "./layout"
 require "./manifest"
 require "./project"
+require "./std"
 
 module Zane
   # A project on disk: the directory holding its `zane.coda`, and what the
@@ -18,7 +19,7 @@ module Zane
         return load(dir) if File.file?(dir / MANIFEST)
         parent = dir.parent
         if parent == dir
-          raise UserError.new("no #{MANIFEST} in this directory or any above it; create a project with `zane init`")
+          raise UserError.new("no #{MANIFEST} in this directory or any above it; create one with `zane new`, for example `#{Std::NEW}`")
         end
         dir = parent
       end
