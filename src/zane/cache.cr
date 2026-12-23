@@ -40,8 +40,11 @@ module Zane
   #                             write back into one set of places, the hash
   #                             of their file (compiler docs/design/
   #                             lowering.md §9, "Snapshots")
+  #   build-from-source/<slot>.library/, <slot>.library.coda
+  #                             either of these laid out for a plugin's
+  #                             dynamic library
   #   build-from-source/<slot>.only-<packages>/, <slot>.only-<packages>.coda
-  #                             either of these with some of the project's
+  #                             any of these with some of the project's
   #                             library packages left out: the hash of the
   #                             names of those it holds, which the record
   #                             lists
@@ -248,15 +251,18 @@ module Zane
     # object beside which the compiler wrote the marker that its `comptime`
     # calls read the build's arguments is reused only for the same
     # *arguments*, whose hash its record keeps; one without the marker is
-    # reused whatever they are. The block compiles the object to the path it
-    # is given. *only* names the library packages the object holds, when it
+    # reused whatever they are. An object laid out for a plugin's dynamic
+    # library, *library*, is kept apart from a program's. The block compiles
+    # the object to the path it is given. *only* names the library packages the object holds, when it
     # leaves some of the project's out, and such an object is kept apart from
     # one of other packages. The second value is true when the cache already
     # held the object.
     def compiled(commit : String, target : String, toolchain : {String, String}, places : String? = nil,
-                 arguments : Array(String) = [] of String, only : Array(String)? = nil, & : Path ->) : {Array(Path), Bool}
+                 arguments : Array(String) = [] of String, only : Array(String)? = nil, library : Bool = false,
+                 & : Path ->) : {Array(Path), Bool}
       dir = @dir / "build-from-source"
       slot = places ? "#{target}.#{places[0, 16]}" : target
+      slot += ".library" if library
       packages = only.try(&.sort.join(' '))
       slot += ".only-#{SHA256.hexdigest(packages)[0, 16]}" if packages
       built = dir / slot
@@ -265,6 +271,7 @@ module Zane
       wanted = {"commit" => commit, "target" => target, "optimized" => "yes",
                 "zane-version" => toolchain[0], "zane-commit" => toolchain[1]}
       wanted["write-backs"] = places if places
+      wanted["library"] = "yes" if library
       wanted["packages"] = packages if packages
       read = wanted.merge({"arguments" => CacheEntry.arguments_hash(arguments)})
       ready = -> {

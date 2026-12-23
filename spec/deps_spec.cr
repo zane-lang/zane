@@ -139,7 +139,7 @@ private class Registry
   end
 end
 
-DEPS_ENV = %w(FAKE_REACHED ZANE_COMPILER FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_ZANEC_C GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ZANEC_ARGUMENTS FAKE_NO_URL_ARCHIVES)
+DEPS_ENV = %w(FAKE_REACHED FAKE_ROOT_KIND ZANE_COMPILER FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_ZANEC_C GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ZANEC_ARGUMENTS FAKE_NO_URL_ARCHIVES)
 
 private def with_registry(&)
   base = Path[File.join(Dir.tempdir, "zane-spec-deps-#{Random::Secure.hex(6)}")]
@@ -495,6 +495,58 @@ describe Zane::Commands::Add do
     end
   end
 
+  it "compiles a plugin's dependencies from source, laid out for a dynamic library, apart from a program's" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      registry.publish("shapes", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("shapes"), "--from-source"], project)[0].should eq 0
+      ENV["FAKE_ROOT_KIND"] = "1"
+      File.write(project / "bin" / "app" / "main.zn", "package app;\n\nUnit main() {}\n")
+      # The project's program links objects laid out for programs.
+      zane(["build", "app"], project)[0].should eq 0
+      File.read_lines(log).none?(&.includes?("--for-library")).should be_true
+      Dir.mkdir_p(project / "bin" / "plug")
+      File.write(project / "bin" / "plug" / "plug.zn", "package plug;\n\nexport tool[app$App];\n")
+      File.write(log, "")
+      zane(["build", "plug"], project)[0].should eq 0
+      lines = File.read_lines(log)
+      compiled = lines.select(&.starts_with?("--no-root --object"))
+      compiled.size.should eq 2
+      compiled.each { |line| line.should contain " --optimize --for-library " }
+      lines.last.should start_with "--library "
+      {"math", "shapes"}.each do |name|
+        built = entry(name, "v1.0") / "build-from-source"
+        kept = Dir.children(built).find!(&.ends_with?(".library.coda"))
+        File.read(built / kept).should contain "library yes"
+        lines.last.should contain "--link #{built / kept.rchop(".coda") / "package.o"}"
+      end
+      zane(["build", "plug"], project)[0].should eq 0
+      File.read_lines(log).count(&.starts_with?("--no-root --object")).should eq 2
+    end
+  end
+
+  it "fetches a plugin's dependencies compiled for a dynamic library, and no archive for them" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      ENV["FAKE_ROOT_KIND"] = "1"
+      ENV["FAKE_NO_WRITE_BACKS"] = "1"
+      FileUtils.rm_rf(project / "bin")
+      # The check of the project's library packages reaches `math` as well.
+      Dir.mkdir_p(project / "lib" / "adapter")
+      File.write(project / "lib" / "adapter" / "adapter.zn", "package adapter;\n")
+      Dir.mkdir_p(project / "bin" / "plug")
+      File.write(project / "bin" / "plug" / "plug.zn", "package plug;\n\nexport tool[app$App];\n")
+      File.write(log, "")
+      zane(["fetch"], project)[1].should contain "Fetched 1 package for"
+      File.read_lines(log).select(&.starts_with?("--no-root --object")).map(&.includes?("--for-library")).should eq [true]
+      Dir.exists?(entry("math", "v1.0") / "build").should be_false
+      zane(["build", "plug"], project)[0].should eq 0
+      File.read_lines(log).count(&.starts_with?("--no-root --object")).should eq 1
+    end
+  end
+
   it "fetches a dependency compiled with the arguments a later build reuses" do
     with_registry do |registry, project, log|
       ENV["FAKE_ZANEC_ARGUMENTS"] = "1"
@@ -690,7 +742,7 @@ describe Zane::Commands::Add do
     with_registry do |registry, project|
       registry.publish("bare", "v1.0", artifacts: false)
       before = File.read(project / "zane.coda")
-      expect_raises(Zane::UserError, "publishes no prebuilt objects: it has no zane-artifacts.coda, so no build could link it. To compile it here, run `zane add #{registry.url("bare")} --from-source --as bare`") do
+      expect_raises(Zane::UserError, "publishes no prebuilt objects: it has no zane-artifacts.coda, so no program could link it. To compile it here, run `zane add #{registry.url("bare")} --from-source --as bare`") do
         zane(["add", registry.url("bare")], project)
       end
       expect_raises(Zane::UserError, "--from-source --as tools --test`") { zane(["add", registry.url("bare"), "--test", "--as", "tools"], project) }

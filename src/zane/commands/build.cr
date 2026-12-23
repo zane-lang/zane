@@ -212,6 +212,9 @@ module Zane::Commands
       @archives.remove_changed.each { |text| @error.puts "zane: note: #{text}" } unless status == 0
     end
 
+    # The name of the check of the library packages.
+    LIBRARIES = "the library packages"
+
     # The builds `zane check` checks, each named as its progress line names
     # it: the library packages, each program and each test package.
     private def checked_builds : Array({String, Array(String)})
@@ -221,7 +224,7 @@ module Zane::Commands
     # The same builds with every package each may import, reached or not.
     private def checked_flags : Array({String, Array(String)})
       builds = [] of {String, Array(String)}
-      builds << {"the library packages", library_build} unless layout.libs.empty?
+      builds << {LIBRARIES, library_build} unless layout.libs.empty?
       layout.programs.each { |p| builds << {"bin/#{p.name}/", program_build(p)} }
       layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t)} }
       builds
@@ -258,7 +261,7 @@ module Zane::Commands
       args.push("--target", target) if target
       args << "--optimize"
       flags = with_archives(flags, target)
-      links = with_write_backs(flags, path, g, target || Target::HOST) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments) }
+      links = with_write_backs(flags, path, g, target || Target::HOST, plugin) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments, library: plugin) }
       summary = "Compiled #{what}, optimized"
       summary += ", with its dependencies' code compiled from source to inline it" unless g.linked.empty?
       Progress.current.run("Compiling #{what}, optimized", summary, @output, diagnostics) do |output, error|
@@ -316,8 +319,8 @@ module Zane::Commands
     # dependencies are then compiled for any program. Nil too, and nothing
     # run, when *g* compiles no dependency for the program. The file is
     # removed once the block, which compiles them, is done.
-    private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, & : Path? -> T) : T forall T
-      return yield nil unless g.compiled_for_program?(target, compiler, Reached.packages(flags))
+    private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, plugin : Bool = false, & : Path? -> T) : T forall T
+      return yield nil unless g.compiled_for_build?(target, compiler, Reached.packages(flags), plugin)
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"

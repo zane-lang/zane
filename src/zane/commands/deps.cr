@@ -84,7 +84,7 @@ module Zane::Commands
                      "It is a dependency of a dependency, linked as its release, so its publisher has to publish prebuilt objects for it"
                    end
           raise UserError.new("#{package.url} #{package.tag} publishes no prebuilt objects: it has no " \
-                              "#{CacheEntry::ARTIFACTS}, so no build could link it. #{remedy}")
+                              "#{CacheEntry::ARTIFACTS}, so no program could link it. #{remedy}")
         end
         begin
           entry.artifact(root, Target::HOST)
@@ -471,18 +471,29 @@ module Zane::Commands
     # library packages', each `bin/` package's and each test's, so its tests too can
     # then be built offline. So are the C archives those packages name by URL.
     # A build whose packages the compiler cannot list is checked instead, so
-    # the user sees the error, and nothing is fetched.
+    # the user sees the error, and nothing is fetched. A plugin's packages are
+    # compiled for a dynamic library, as its build links them. The check of the
+    # library packages links nothing, so a package it reaches is fetched for
+    # programs only when no plugin links it.
     def run : Int32
       targets = @targets.empty? ? [Target::HOST] : @targets
+      plugins = layout.programs.select { |p| plugin?(p) }.map { |p| "bin/#{p.name}/" }
+      # What the builds of programs, those of plugins and the check of the
+      # library packages reach.
+      program, plugin, library = Set(String).new, Set(String).new, Set(String).new
       builds = checked_flags.map do |what, flags|
         narrow(flags).tap do |narrowed|
           status = check_unlisted(what, narrowed)
           return status unless status == 0
+          reached = what == LIBRARIES ? library : plugins.includes?(what) ? plugin : program
+          reached.concat(Reached.packages(narrowed))
         end
       end
-      packages = builds.reduce(Set(String).new) { |all, flags| all | Reached.packages(flags) }
+      program.concat(library - plugin)
+      packages = program | plugin
       targets.each do |target|
-        test_graph.objects(target, compiler, packages, arguments: @build_arguments)
+        test_graph.objects(target, compiler, program, arguments: @build_arguments)
+        test_graph.objects(target, compiler, plugin, arguments: @build_arguments, library: true)
         builds.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."

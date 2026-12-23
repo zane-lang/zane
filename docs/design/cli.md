@@ -325,12 +325,12 @@ These and `zane toolchain update` (§4) are the only commands that write
 
 | Command | Does |
 |---|---|
-| `zane add <url> [tag] [--as key] [--from-source] [--test]` | Resolves the tag, newest when omitted, and pins its commit. The newest is the highest tag of a `v` and dot-separated numbers. The key defaults to the last part of the URL path. Resolves the graph with the library in it before writing either file, so a library that cannot be resolved is never recorded. Refuses a project with no public shelf. Refuses, too, a graph in which a package linked as a release has no `zane-artifacts.coda`, since no build could link it: the library itself, unless `--from-source` is given, or one of its own dependencies, which are always linked as releases. A release whose artifact manifest lists no archive for the host is recorded with a warning, since the project may build for the targets it lists. Prints an `import` line for each of its public shelves, whose import path is the key and the shelf's name ([`dependencies.md` §8](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#8-importing-a-dependencys-shelves)). With `--test`, writes the row into `test-deps` instead of `deps`. With `--from-source`, for a library the project already depends on at that URL, in the block `--test` names, sets its `from` to `source` at the version it pins; `zane dev off` sets it back to `release`. A dependency compiled from a local project is left as it is. |
+| `zane add <url> [tag] [--as key] [--from-source] [--test]` | Resolves the tag, newest when omitted, and pins its commit. The newest is the highest tag of a `v` and dot-separated numbers. The key defaults to the last part of the URL path. Resolves the graph with the library in it before writing either file, so a library that cannot be resolved is never recorded. Refuses a project with no public shelf. Refuses, too, a graph in which a package linked as a release has no `zane-artifacts.coda`, since no program could link it: the library itself, unless `--from-source` is given, or one of its own dependencies, which are always linked as releases. A release whose artifact manifest lists no archive for the host is recorded with a warning, since the project may build for the targets it lists. Prints an `import` line for each of its public shelves, whose import path is the key and the shelf's name ([`dependencies.md` §8](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#8-importing-a-dependencys-shelves)). With `--test`, writes the row into `test-deps` instead of `deps`. With `--from-source`, for a library the project already depends on at that URL, in the block `--test` names, sets its `from` to `source` at the version it pins; `zane dev off` sets it back to `release`. A dependency compiled from a local project is left as it is. |
 | `zane remove <key>` | Removes the key, from `deps` or `test-deps`, from both files, and warns about each `import` or `export` line of the project's packages whose import path still begins with the key. |
 | `zane update [key [tag]] [--accept-tag-move]` | Moves one key, or every key, to the tag named, or else the newest, and pins its commit. When the tag named is the tag the lock file already pins, and that tag now points to another commit, the tag has moved: without the flag, `zane update` refuses it with a security error. Refuses, as `add` does, a release it would move to a tag that publishes no prebuilt objects. |
 | `zane dev <key> <path>` / `zane dev off <key>` | Sets the key's `from` to a local project, or back to `release`. The path is given from where the command runs and written from the project's root. `dev off` refuses, as `add` does, a release that publishes no prebuilt objects. |
 | `zane remap <url>` / `zane unremap <url>` | Adds the URL to the `remaps` list, or takes it out. Warns when no package of the graph has the URL. |
-| `zane fetch [--target T …] [--build-argument A …]` | Runs the build flow up to linking, for each target. For CI and offline work. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; a build compiles it again for the program it links into, which needs nothing online (§3). It compiles a dependency whose marked calls read the build's arguments with those given here, which a build reuses only when it is given the same `--build-argument` values (§2.3). |
+| `zane fetch [--target T …] [--build-argument A …]` | Runs the build flow up to linking, for each target. For CI and offline work. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. It compiles those that a plugin reaches for a dynamic library, a release's too (§5). It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; a build compiles it again for the program it links into, which needs nothing online (§3). It compiles a dependency whose marked calls read the build's arguments with those given here, which a build reuses only when it is given the same `--build-argument` values (§2.3). |
 | `zane tree [--test]` | With `--test`, prints the test build's graph, the `test-deps` rows marked. Prints the resolved graph: each package under what depends on it, with its key, tag, public shelves, URL and where its code comes from. A version reached again is printed once more, marked, without what it depends on, and a version remapping displaced is marked with the version chosen in its place, whose dependencies follow beneath it. Then it lists the versions of each package linked side by side, and those remapping collapsed. |
 
 `update` and `dev` apply to a `test-deps` key as to a `deps` key. `add`, `update`
@@ -365,7 +365,8 @@ instead, which reports the error before anything is downloaded.
 
 The project's compiler compiles the project and each `source` and path
 dependency, reads every package a build reaches, and rewrites and links the
-objects; a `release` dependency's objects come from its own `zane-version`. Once the sources are read, and before any archive is downloaded,
+objects; a `release` dependency's objects come from its own `zane-version`,
+unless a plugin links it, for which the project's compiler compiles it too. Once the sources are read, and before any archive is downloaded,
 `zane` refuses a package whose `zane-version` is of a major other than the
 project's, or newer than the project's, naming each such package
 ([§14](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#14-toolchain-version)).
@@ -383,7 +384,7 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   A checkout already in the cache at the pinned commit is used without going
   online. The commit fixes what the checkout holds, so a tag that moved since
   cannot change it, and builds work offline once `zane fetch` has run.
-- **Archives.** For a `release` dependency, `zane` reads the target's row of
+- **Archives.** For a `release` dependency that a program links, `zane` reads the target's row of
   the checkout's `zane-artifacts.coda`, downloads its URL with
   `curl --proto =https --proto-redir =https`, and refuses the file unless its
   SHA-256 matches the committed hash
@@ -421,8 +422,8 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   build's arguments (§5) is not rewritten: its objects hold its publisher's
   arguments, so `build/<target>.coda` records that the archive read them,
   and the dependency is compiled from source as a `source` dependency is.
-- **Compiling from source.** Those library packages of a `source` dependency
-  that the build reaches are compiled on their own, optimized, from its checkout, into `build-from-source/<target>/package.o`, with the
+- **Compiling from source.** Those library packages of a `source` dependency,
+  or of any dependency of a plugin, that the build reaches are compiled on their own, optimized, from its checkout, into `build-from-source/<target>/package.o`, with the
   files the compiler writes beside it (§5), named with its stamp, against the versions its own lock file pins
   ([§12.1](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#121-source-compilation-is-explicit-opt-in)).
   `build-from-source/<target>.coda` records the commit, target and compiler
@@ -450,7 +451,11 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   out is kept in a directory whose name also ends in `.only-<packages>`, the
   first 16 digits of the SHA-256 of the names it holds, and its record keeps
   those names. A program that starts to use another package of the dependency
-  therefore compiles an object of its own. When the compiler cannot write the
+  therefore compiles an object of its own. A plugin package links objects laid out for a dynamic
+  library (`--for-library`, §5), and a release's prebuilt objects are laid out
+  for programs, so `zane` compiles each dependency of a plugin from its
+  checkout, a release's too, into a directory whose name holds `.library`
+  after the target and the places, with `library yes` in its record. When the compiler cannot write the
   file, as for a program the compiler refuses, and while remapping moves what the
   objects name, which those places do not follow, a dependency is compiled
   for any program, into `build-from-source/<target>/`. A path dependency is compiled the same way on every build, but
@@ -623,6 +628,10 @@ which only `zane` reads off the directories, so the contract is:
 - **`--library OUT`**, in place of `--build OUT` for a plugin package, whose
   root declares no `main`: the dynamic library a host loads. It takes the
   same flags as an optimized `--build`.
+- **`--for-library`**, given with `--no-root --object OUT` to each dependency
+  of a plugin package, lays the object out for a dynamic library, which
+  stores references and lists differently from a program. The compiler
+  refuses to link an object laid out for the other kind of build.
 - **`--root-kind OUT`**, given `--root` and the root's own `--package`, writes
   `program` to `OUT` when that package declares `main`, or else `plugin`. It
   reads the package's Zane files alone. With a compiler that refuses the flag,
@@ -632,8 +641,8 @@ which only `zane` reads off the directories, so the contract is:
   library named by `ZANE_TIER_UP` while it runs, and tier 1, that library.
   Both take the same packages and imports; tier 1 takes no `--link`.
 - A stamped dependency arrives as objects of its own, so the compiler emits
-  nothing it declares. **`--link FILE`** adds one of them to `--build`'s
-  link, and **`--c-hashes FILE`** names the file of its C modules' hashes,
+  nothing it declares. **`--link FILE`** adds one of them to the link of
+  `--build` or `--library`, and **`--c-hashes FILE`** names the file of its C modules' hashes,
   which an optimized build compares before it inlines the dependency's C
   ([compiler `ffi.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/ffi.md) F13).
   A tiered build inlines none, so `run` and `test` pass no `--c-hashes`.
