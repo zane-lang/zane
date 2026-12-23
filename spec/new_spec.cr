@@ -272,6 +272,28 @@ describe Zane::Commands::New do
     end
   end
 
+  it "keeps the package's name when the project has the template's name" do
+    with_tmp do |tmp|
+      new_project([(tmp / "app").to_s, "--template", "app", "--no-git"])
+      File.read(tmp / "app" / "bin" / "app" / "main.zn").should eq "package app;\n\nimport std.core$;\n"
+    end
+  end
+
+  it "copies the line endings a template has, whatever git is set up to convert" do
+    with_tmp do |tmp|
+      ENV["GIT_CONFIG_COUNT"] = "2"
+      ENV["GIT_CONFIG_KEY_1"] = "core.autocrlf"
+      ENV["GIT_CONFIG_VALUE_1"] = "true"
+      begin
+        new_project([(tmp / "x").to_s, "--template", "app", "--no-git"], packages: tmp / "packages")
+      ensure
+        ENV.delete("GIT_CONFIG_KEY_1")
+        ENV.delete("GIT_CONFIG_VALUE_1")
+      end
+      File.read(tmp / "x" / "bin" / "x" / "main.zn").should eq "package x;\n\nimport std.core$;\n"
+    end
+  end
+
   it "takes the release that --tag names" do
     with_tmp do |tmp|
       expect_raises(Zane::UserError, "std v0.9 has no templates") do

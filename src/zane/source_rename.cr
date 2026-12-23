@@ -21,8 +21,9 @@ module Zane
     # *source* with the package *old* renamed to *new*.
     def self.apply(source : String, old : String, new : String) : String
       qualified = qualified?(source, old)
-      rewrite(source) do |name, before, keyword, rest|
+      rewrite(source) do |name, before, keyword, scanner|
         next name unless name == old
+        rest = scanner.rest
         # A name followed by `.` in an import path is a dependency's key.
         path = keyword && !rest.matches?(/\A\s*\./)
         use = qualified && !{".", "$", ":", "!", "@"}.includes?(before) && rest.matches?(/\A#{QUALIFIES}/)
@@ -35,8 +36,8 @@ module Zane
     # dependency's shelf.
     private def self.qualified?(source : String, old : String) : Bool
       found = false
-      rewrite(source) do |name, _, keyword, rest|
-        found ||= keyword == "import" && name == old && rest.matches?(/\A#{PLAIN}/)
+      rewrite(source) do |name, _, keyword, scanner|
+        found ||= keyword == "import" && name == old && scanner.rest.matches?(/\A#{PLAIN}/)
         name
       end
       found
@@ -45,8 +46,8 @@ module Zane
     # Replaces each identifier of *source* with what the block returns. The
     # block is given the identifier, the text of the token before it, the
     # keyword `package`, `import` or `export` when it comes directly before,
-    # and the source after it.
-    private def self.rewrite(source : String, & : String, String, String?, String -> String) : String
+    # and the scanner, which stands after the identifier.
+    private def self.rewrite(source : String, & : String, String, String?, StringScanner -> String) : String
       scanner = StringScanner.new(source)
       before = ""
       String.build do |io|
@@ -57,7 +58,7 @@ module Zane
           end
           if token[0].letter? || token[0] == '_'
             keyword = before if {"package", "import", "export"}.includes?(before)
-            io << yield(token, before, keyword, scanner.rest)
+            io << yield(token, before, keyword, scanner)
             keyword = nil
           else
             io << token

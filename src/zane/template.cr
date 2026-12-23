@@ -56,11 +56,7 @@ module Zane
     def write(dir : Path, name : String, pattern : String, compiler : CompilerRelease) : Nil
       copy(@root, dir)
       rename(dir, name)
-      Dir.glob(dir.to_posix.to_s + "/{lib,bin,test}/**/*.zn", match: :dot_files) do |file|
-        source = File.read(file)
-        renamed = SourceRename.apply(source, @name, name)
-        File.write(file, renamed) unless renamed == source
-      end
+      {"lib", "bin", Project::TEST_PACKAGE}.each { |kind| rewrite(dir / kind, name) }
       pin(dir, pattern, compiler)
       # What was written has to be a project: the new name may be the name of
       # another of the template's packages.
@@ -122,6 +118,21 @@ module Zane
         File.rename(from, to)
         next unless File.file?(to / "#{@name}.zn") && !File.exists?(to / "#{name}.zn")
         File.rename(to / "#{@name}.zn", to / "#{name}.zn")
+      end
+    end
+
+    # Renames the template's own package in every source file under *dir*.
+    private def rewrite(dir : Path, name : String) : Nil
+      return unless Dir.exists?(dir)
+      Dir.children(dir).each do |entry|
+        path = dir / entry
+        if File.directory?(path)
+          rewrite(path, name)
+        elsif entry.ends_with?(".zn")
+          source = File.read(path)
+          renamed = SourceRename.apply(source, @name, name)
+          File.write(path, renamed) unless renamed == source
+        end
       end
     end
 

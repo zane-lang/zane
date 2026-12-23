@@ -274,6 +274,7 @@ module Zane::Commands
     private def inside_git?(root : Path) : Bool
       dir = root
       until File.directory?(dir)
+        return false if dir.parent == dir
         dir = dir.parent
       end
       Process.run("git", ["-C", dir.to_s, "rev-parse", "--is-inside-work-tree"]).success?
