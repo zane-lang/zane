@@ -129,7 +129,20 @@ jobs:
         run: ./test/install.ps1
       - run: just test
       - run: just release
-      - run: build/zane.exe --version
+      # Crystal's directory on PATH holds the libraries that a program linked
+      # without `--static` loads, and no user has them.
+      - name: The binary links only system libraries
+        run: |
+          libraries=$(dumpbin -nologo -dependents build/zane.exe | tr -d '\r' | grep -io '[^ ]*[.]dll$')
+          echo "$libraries"
+          for library in $libraries; do
+            case "${library,,}" in
+              vcruntime* | msvcp*) found= ;;
+              *) found=$(ls "$SYSTEMROOT/System32" | grep -ixF "$library" || true) ;;
+            esac
+            test -n "$found" || { echo "::error::Windows has no $library"; exit 1; }
+          done
+          PATH="$(cygpath "$SYSTEMROOT")/System32" build/zane.exe --version
       - name: Check the release version
         if: inputs.version != ''
         run: test "$(build/zane.exe --version)" = "zane $ZANE_CLI_VERSION"

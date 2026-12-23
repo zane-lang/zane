@@ -11,8 +11,8 @@ export CRYSTAL_LIBRARY_PATH := build_dir + path_sep + `crystal env CRYSTAL_LIBRA
 
 # A release links everything in, so the binary needs nothing installed beside
 # it. Only musl links fully statically, which is why Linux releases are built
-# on Alpine; macOS links the system libraries dynamically.
-static := if os() == "linux" { "--static" } else { "" }
+# on Alpine. Windows and macOS link the system libraries dynamically.
+static := if os() == "macos" { "" } else { "--static" }
 
 default:
 	@just --list
