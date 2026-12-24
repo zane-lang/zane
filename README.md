@@ -175,7 +175,7 @@ call one of the GitHub Actions workflows that
 |---|---|
 | `zane new <url> <dir>` | Create a project from a template of the repository at `url` |
 | `zane check` | Type-check the project without building it |
-| `zane build [program]` | Build the programs and plugins in `bin/` into `out/`; a plugin needs a compiler with `--root-kind` ([`cli.md`](docs/design/cli.md) §2.3) |
+| `zane build [program]` | Build the programs and plugins in `bin/` into `out/`, each compiled from source as one unit with its dependencies; a plugin needs a compiler with `--root-kind` ([`cli.md`](docs/design/cli.md) §2.3) |
 | `zane run [program]` | Build a program and run it; an unchanged one starts at once |
 | `zane test [test]` | Build and run the test packages in `test/` |
 | `zane add <url> [tag]` | Depend on a library |

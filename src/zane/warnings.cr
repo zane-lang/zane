@@ -6,8 +6,16 @@ module Zane
     @line = IO::Memory.new
     @block : Array(String)? = nil
     @shown = Set(String).new
+    @left_out = [] of String
 
     def initialize(@io : IO)
+    end
+
+    # Leaves out from now on each warning of the C compiler in a file under one
+    # of *dirs*. One in a Zane source is still shown.
+    def leave_out(dirs : Array(String)) : self
+      @left_out |= dirs.flat_map { |dir| ["File \"#{dir}/", "File \"#{dir}\\"] }
+      self
     end
 
     def read(slice : Bytes) : Int32
@@ -30,6 +38,10 @@ module Zane
       @io.flush
     end
 
+    private def left_out?(warning : String) : Bool
+      !warning.matches?(/\AFile "[^"\n]*\.zn"/) && @left_out.any? { |start| warning.starts_with?(start) }
+    end
+
     # A diagnostic is a block from its `File "` line to its `Warning:` or
     # `Error:` line; a warning block shown before is dropped. A block that
     # another `File "` line starts before it ends is passed on unchanged.
@@ -43,7 +55,7 @@ module Zane
         block << text
         if text.starts_with?("Warning: ")
           whole = block.join
-          @io << whole if @shown.add?(whole)
+          @io << whole if @shown.add?(whole) && !left_out?(whole)
           @block = nil
         elsif text.starts_with?("Error: ")
           block.each { |l| @io << l }

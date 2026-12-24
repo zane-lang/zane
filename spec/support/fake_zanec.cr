@@ -23,9 +23,6 @@ require "../../src/zane/target"
 #   - `--compile-commands OUT` writes a database of each `.c` file directly in
 #     a `--package` directory, whose arguments name `FAKE_FFI_DIR` with
 #     `-isystem`.
-#   - `--write-backs OUT` writes `FAKE_WRITE_BACKS` to OUT, or a file naming no
-#     place when that is unset. With `FAKE_NO_WRITE_BACKS` set, it exits with
-#     2, as a compiler that has no such flag does.
 #   - `--url-archives OUT` writes `SHA256 URL PACKAGE` for each `archive` row
 #     with a URL in a `--package` directory's `c.coda` whose pattern matches
 #     the target. With `FAKE_NO_URL_ARCHIVES` set, it prints its usage and
@@ -48,16 +45,16 @@ require "../../src/zane/target"
 #     every run, and one whose URL is not quoted, since an unquoted `#`
 #     starts a comment in Coda.
 #   - `--link-after FILE` writes the packages the build reaches to
-#     `FILE.reached`, all of them unless `FAKE_REACHED` is set, and then what
-#     `--write-backs` would write to FILE, and reads the objects to link from
-#     standard input. The log names them as `--link` would, in place of the
+#     `FILE.reached`, all of them unless `FAKE_REACHED` is set, and then
+#     `FAKE_WRITE_BACKS` to FILE, or a file naming no place when that is unset,
+#     and reads the objects to link from standard input. The log names them as `--link` would, in place of the
 #     flag and of `--inputs`, whose files are named at random. With
 #     `FAKE_NO_LINK_AFTER` set, it prints its usage and exits with 2, as a
 #     compiler that has no such flag does.
 #   - `--inputs OUT` writes the `.zn`, `.c` and `.coda` files of each package
 #     reached to OUT, and the path of `added.h` in the first package's
 #     directory, where a header would be read if it were there.
-#   - With `FAKE_WARNING` set, `--build` writes that warning.
+#   - With `FAKE_WARNING` set, `--build` and `--cgt` write that warning.
 # - `--lsp --zane ZANE` logs its arguments, writes `log: ` to standard error
 #   and copies standard input to standard output. With `FAKE_NO_LSP` set, it
 #   prints its usage and exits with 2, as a compiler with no language server
@@ -227,9 +224,8 @@ elsif ARGV.includes?("--package")
       exit 1
     end
   end
-  if i = ARGV.index("--write-backs")
-    exit 2 if ENV["FAKE_NO_WRITE_BACKS"]?
-    File.write(ARGV[i + 1], ENV.fetch("FAKE_WRITE_BACKS", "zanec write-backs 1\n"))
+  if ARGV.first? == "--cgt"
+    ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }
   end
   if i = ARGV.index("--build")
     ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }
