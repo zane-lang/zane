@@ -928,6 +928,12 @@ describe Zane::OneUnit do
                                           "--import", "app:gui.opengl=#{id}"]
   end
 
+  it "refuses a package of the project that has the name of a dependency's" do
+    id = "depv1Zd0Zi3f9a1c02b7e4d6a8.math"
+    flags = ["--package", "app=/a", "--package", "#{id}=/b", "--package", "v1.0%3f9a1c02b7e4d6a8%math=/m"]
+    expect_raises(Zane::UserError, "the project's package `#{id}`") { Zane::OneUnit.flags(flags) }
+  end
+
   it "shows a dependency's package by its name, and two versions of it with their stamps" do
     flags = ["v1.0", "v2.0"].flat_map { |tag| ["--package", "#{tag}%3f9a1c02b7e4d6a8%math=/m"] }
     one, two = "depv1Zd0Zi3f9a1c02b7e4d6a8.math", "depv2Zd0Zi3f9a1c02b7e4d6a8.math"
@@ -1014,6 +1020,7 @@ describe "zane build" do
       theirs = "File \"#{entry("math", "v1.0") / "src" / "lib" / "math" / "m.c"}\", line 1\nWarning: unused\n"
       ENV["FAKE_WARNING"] = "#{theirs}#{ours}".chomp
       zane(["build"], project)[2].should eq ours.sub(id, "math")
+      zane(["inspect", "cgt", "--optimize"], project)[2].should eq ours.sub(id, "math")
       _, lines = zane_on_terminal(["build"], project)
       lines[0].sub(/ \([^()]*\)\z/, "").should eq "#{Zane::Progress::DONE} Compiled bin/app/, optimized, with its dependencies from source"
     end

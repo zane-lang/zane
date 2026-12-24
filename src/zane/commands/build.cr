@@ -287,11 +287,18 @@ module Zane::Commands
       summary = "Compiled #{what}, optimized"
       summary += ", with its dependencies from source" if Reached.packages(flags).any?(&.includes?('%'))
       Progress.current.run("Compiling #{what}, optimized", summary, @output, g.without_dependency_warnings(diagnostics)) do |output, error|
-        said = IO::Memory.new
-        status = compiler.run(args + OneUnit.flags(flags), output, said)
-        error << OneUnit.shown(said.to_s, flags)
-        status
+        run_as_one_unit(args, flags, output, error)
       end.tap { |status| finished(status) }
+    end
+
+    # Runs the compiler on *args* and the build *flags*, made as one unit, with
+    # each dependency's package shown in its diagnostics by the package's own
+    # name.
+    private def run_as_one_unit(args : Array(String), flags : Array(String), output : IO, error : IO) : Int32
+      said = IO::Memory.new
+      status = compiler.run(args + OneUnit.flags(flags), output, said)
+      error << OneUnit.shown(said.to_s, flags)
+      status
     end
 
     # Checks *flags* when the compiler could not list the packages they

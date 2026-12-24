@@ -54,7 +54,7 @@ require "../../src/zane/target"
 #   - `--inputs OUT` writes the `.zn`, `.c` and `.coda` files of each package
 #     reached to OUT, and the path of `added.h` in the first package's
 #     directory, where a header would be read if it were there.
-#   - With `FAKE_WARNING` set, `--build` writes that warning.
+#   - With `FAKE_WARNING` set, `--build` and `--cgt` write that warning.
 # - `--lsp --zane ZANE` logs its arguments, writes `log: ` to standard error
 #   and copies standard input to standard output. With `FAKE_NO_LSP` set, it
 #   prints its usage and exits with 2, as a compiler with no language server
@@ -205,6 +205,9 @@ elsif ARGV.includes?("--package")
       STDERR.puts "fake compiler error: #{id} has no usable archive for #{url}"
       exit 1
     end
+  end
+  if ARGV.first? == "--cgt"
+    ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }
   end
   if i = ARGV.index("--build")
     ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }

@@ -38,4 +38,13 @@ describe Zane::Warnings do
     w.flush
     io.to_s.should eq("File \"a.c\", line 1:\nhalf")
   end
+
+  it "leaves out the C compiler's warnings in the directories named, and no other" do
+    shown = IO::Memory.new
+    warnings = Zane::Warnings.new(shown).leave_out(["/dep"])
+    warnings << %(File "/dep/a.c", line 1\nWarning: one\n)
+    kept = %(File "/dep/a.zn", line 1\nWarning: two\nFile "/dependent/a.c", line 1\nWarning: three\nFile "/dep/a.c", line 1\nError: four\n)
+    warnings << kept
+    shown.to_s.should eq kept
+  end
 end

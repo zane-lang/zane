@@ -216,8 +216,8 @@ and defaults to the host, which `zane` names the same way: `x86_64-linux-gnu`,
 project with no package in `bin/` is refused: its library packages are checked
 with `check` and packed for a release with `pack`.
 
-`build` compiles the program or plugin, the project's library packages and
-every dependency the build reaches from their sources, together, as one unit
+`build` compiles the program or plugin, and every package of the project and of
+its dependencies that the build reaches, from their sources, together, as one unit
 ([`dependencies.md` §12.1](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#121-compiling-a-dependency-from-source)).
 The compiler then sees the whole program, so it inlines, evaluates and removes
 code across packages. `build` reads no `zane-artifacts.coda`, downloads no

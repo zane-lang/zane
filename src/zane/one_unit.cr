@@ -1,4 +1,5 @@
 require "./compiler"
+require "./errors"
 
 module Zane
   # A build compiled as one unit, as `zane build` makes it: the compiler takes
@@ -36,8 +37,14 @@ module Zane
       id[0, (id.rindex('%') || -1) + 1]
     end
 
-    # *flags* with each dependency's package named without a stamp.
+    # *flags* with each dependency's package named without a stamp. A package of
+    # the project whose path is already such a name is refused.
     def self.flags(flags : Array(String)) : Array(String)
+      ids = Compiler.values(flags, "--package").map(&.partition('=')[0])
+      stamped, own = ids.partition(&.includes?('%'))
+      if taken = (stamped.map { |id| named(id) } & own).first?
+        raise UserError.new("the project's package `#{taken}` has the name an optimized build gives a dependency's package; rename its directory")
+      end
       Compiler.parts(flags).flat_map do |flag, value|
         next [flag] unless value
         case flag
