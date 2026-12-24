@@ -126,7 +126,7 @@ describe Zane::Commands::Pack do
     end
   end
 
-  it "makes the archive a project then links, once the release records it" do
+  it "makes the archive a project's `run` then links, once the release records it" do
     with_library do |root, log|
       sha256 = pack(root)[1].split(' ')[0]
       archive = "https://example.com/shapes-#{host}.tar.gz"
@@ -144,9 +144,9 @@ describe Zane::Commands::Pack do
         File.copy(root / "out" / "pack" / "#{host}.tar.gz", path)
       }
       File.delete(log)
-      Zane::Commands::Build.new([] of String, IO::Memory.new, IO::Memory.new, app).run.should eq 0
+      Zane::Commands::Run.new([] of String, IO::Memory.new, IO::Memory.new, app).run.should eq 0
       built = Zane::Home.packages / "github.com" / "zane-spec" / "shapes" / "v1.2" / "build" / host / "package.o"
-      File.read_lines(log).last.should contain "--link #{built}"
+      File.read_lines(log).find!(&.starts_with?("--build ")).should contain "--link #{built}"
       File.read(built).should start_with "rewritten v1.2%"
     end
   end

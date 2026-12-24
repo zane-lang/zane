@@ -6,8 +6,15 @@ module Zane
     @line = IO::Memory.new
     @block : Array(String)? = nil
     @shown = Set(String).new
+    @left_out = [] of String
 
     def initialize(@io : IO)
+    end
+
+    # Leaves out from now on each warning in a file under one of *dirs*.
+    def leave_out(dirs : Array(String)) : self
+      @left_out |= dirs.flat_map { |dir| ["File \"#{dir}/", "File \"#{dir}\\"] }
+      self
     end
 
     def read(slice : Bytes) : Int32
@@ -43,7 +50,7 @@ module Zane
         block << text
         if text.starts_with?("Warning: ")
           whole = block.join
-          @io << whole if @shown.add?(whole)
+          @io << whole if @shown.add?(whole) && @left_out.none? { |start| whole.starts_with?(start) }
           @block = nil
         elsif text.starts_with?("Error: ")
           block.each { |l| @io << l }

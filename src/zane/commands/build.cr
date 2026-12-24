@@ -11,6 +11,7 @@ require "../graph"
 require "../progress"
 require "../home"
 require "../layout"
+require "../one_unit"
 require "../project"
 require "../reached"
 require "../target"
@@ -269,11 +270,11 @@ module Zane::Commands
     end
 
     # Builds *flags* optimized for *target*, the host when nil, into *path*,
-    # a dynamic library when *plugin*, linking *g*'s objects, and returns the
-    # compiler's exit status. *what* names the package built, such as `bin/app/`. An optimized build also
-    # compiles the dependencies' code it reaches from their source, to inline
-    # it (compiler docs/design/separate-compilation.md C12), and the build's
-    # step reports this.
+    # a dynamic library when *plugin*, and returns the compiler's exit status.
+    # *what* names the package built, such as `bin/app/`. Every package the
+    # build reaches, a dependency's included, is compiled from its source with
+    # it as one unit (spec dependencies.md §12.1), so the build takes no
+    # objects, from a release or from the cache.
     private def build(what : String, flags : Array(String), g : Graph, target : String?, path : Path, plugin : Bool) : Int32
       flags = narrow(flags)
       status = check_unlisted(what, flags)
@@ -283,11 +284,13 @@ module Zane::Commands
       args.push("--target", target) if target
       args << "--optimize"
       flags = with_archives(flags, target)
-      links = with_write_backs(flags, path, g, target || Target::HOST, plugin) { |places| g.link_flags(target || Target::HOST, compiler, Reached.packages(flags), hashes: true, write_backs: places, arguments: @build_arguments, library: plugin) }
       summary = "Compiled #{what}, optimized"
-      summary += ", with its dependencies' code compiled from source to inline it" unless g.linked.empty?
-      Progress.current.run("Compiling #{what}, optimized", summary, @output, diagnostics) do |output, error|
-        compiler.run(args + flags + links, output, error)
+      summary += ", with its dependencies from source" if Reached.packages(flags).any?(&.includes?('%'))
+      Progress.current.run("Compiling #{what}, optimized", summary, @output, g.without_dependency_warnings(diagnostics)) do |output, error|
+        said = IO::Memory.new
+        status = compiler.run(args + OneUnit.flags(flags), output, said)
+        error << OneUnit.shown(said.to_s, flags)
+        status
       end.tap { |status| finished(status) }
     end
 
@@ -390,7 +393,7 @@ module Zane::Commands
         narrowed = import_limited(Reached.only(flags, packages), id, id.rpartition('.')[2])
         places = file if g.compiled_for_build?(Target::HOST, compiler, packages)
         links = Progress.current.during do
-          g.link_flags(Target::HOST, compiler, packages, hashes: false, write_backs: places, arguments: @build_arguments)
+          g.link_flags(Target::HOST, compiler, packages, write_backs: places, arguments: @build_arguments)
         end
         links.each_slice(2).map(&.[1]).to_a
       end
@@ -408,31 +411,6 @@ module Zane::Commands
       {status, narrowed}
     ensure
       {file, inputs, reached}.each { |f| File.delete?(f) if f }
-    end
-
-    # Yields the file of the places the program *flags* builds for *target*
-    # writes back into, in `out/write-backs/`, named after the program at *path*, the
-    # directory it is built into and a random part of its own, so builds
-    # that overlap never read each other's, for its dependencies compiled from
-    # source to be compiled for it alone (compiler docs/design/lowering.md
-    # §9, "Snapshots"). Nil when the compiler cannot write it, as for a
-    # program the compiler refuses, which the build itself then reports; its
-    # dependencies are then compiled for any program. Nil too, and nothing
-    # run, when *g* compiles no dependency for the program. The file is
-    # removed once the block, which compiles them, is done.
-    private def with_write_backs(flags : Array(String), path : Path, g : Graph, target : String, plugin : Bool = false, & : Path? -> T) : T forall T
-      return yield nil unless g.compiled_for_build?(target, compiler, Reached.packages(flags), plugin)
-      dir = workspace.out_dir / "write-backs"
-      Dir.mkdir_p(dir)
-      file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
-      begin
-        quiet = IO::Memory.new
-        args = ["--write-backs", file.to_s]
-        args.push("--target", target) unless target == Target::HOST
-        yield(compiler.run(args + flags, quiet, quiet) == 0 ? file : nil)
-      ensure
-        File.delete?(file)
-      end
     end
 
     # Where tier 1 of the program at *path* goes: a library beside it, named

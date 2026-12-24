@@ -1,3 +1,4 @@
+require "../one_unit"
 require "./build"
 
 module Zane::Commands
@@ -54,7 +55,10 @@ module Zane::Commands
         args = ["--#{view}"]
         args.push("--target", @target.not_nil!) if @target
         args << "--optimize" if @optimize
-        compiler.run(args + with_archives(narrow(program_build(program)), @target), @output, @error).tap { |status| finished(status) }
+        flags = with_archives(narrow(program_build(program)), @target)
+        # An optimized build is one unit, as `zane build` makes it.
+        flags = OneUnit.flags(flags) if @optimize
+        compiler.run(args + flags, @output, @error).tap { |status| finished(status) }
       end
     end
 

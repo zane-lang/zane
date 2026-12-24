@@ -447,7 +447,9 @@ module Zane::Commands
 
   # `zane fetch [--target T ...] [--build-argument A ...]` (§3): everything
   # the project's builds need before they compile, for each target, so that builds can
-  # then run offline. A dependency whose `comptime` calls read the build's
+  # then run offline. Only `run` and `test`, which build for the host, link
+  # dependencies' objects, so they are fetched, or compiled, for the host
+  # alone. A dependency whose `comptime` calls read the build's
   # arguments is compiled with those given here, and a build reuses it only
   # when the build is given the same `--build-argument` values.
   class Fetch < ProjectCommand
@@ -466,10 +468,10 @@ module Zane::Commands
     # library packages', each `bin/` package's and each test's, so its tests too can
     # then be built offline. So are the C archives those packages name by URL.
     # A build whose packages the compiler cannot list is checked instead, so
-    # the user sees the error, and nothing is fetched. A plugin's packages are
-    # compiled for a dynamic library, as its build links them. The check of the
-    # library packages links nothing, so a package it reaches is fetched for
-    # programs only when no plugin links it.
+    # the user sees the error, and nothing is fetched. A plugin is built only by
+    # `zane build`, from source, so the packages it reaches need no
+    # objects. The check of the library packages links nothing, so the objects of
+    # a package it reaches are fetched only when no plugin reaches it.
     def run : Int32
       targets = @targets.empty? ? [Target::HOST] : @targets
       plugins = layout.programs.select { |p| plugin?(p) }.map { |p| "bin/#{p.name}/" }
@@ -487,8 +489,7 @@ module Zane::Commands
       program.concat(library - plugin)
       packages = program | plugin
       targets.each do |target|
-        test_graph.objects(target, compiler, program, arguments: @build_arguments)
-        test_graph.objects(target, compiler, plugin, arguments: @build_arguments, library: true)
+        test_graph.objects(target, compiler, program, arguments: @build_arguments) if target == Target::HOST
         builds.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
