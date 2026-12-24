@@ -178,7 +178,7 @@ the release it takes the template from.
 | `zane update [key [tag]]` | Move dependencies to a newer tag |
 | `zane remove <key>` | Drop a dependency |
 | `zane tree` | Show what the project depends on |
-| `zane release <tag>` | Build a library's objects for other projects to link, record them in `zane-artifacts.coda`, and tag the commit ([`cli.md`](docs/design/cli.md) §4.3) |
+| `zane pack` | Build a library's objects and pack them into the archive a release publishes for other projects to link ([`cli.md`](docs/design/cli.md) §4.3) |
 | `zane lsp` | Run the language server an editor starts for Zane files |
 | `zane toolchain install [version]` | Install a compiler |
 | `zane toolchain update [version]` | Move the project to another compiler |

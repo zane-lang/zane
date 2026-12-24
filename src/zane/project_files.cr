@@ -1,4 +1,3 @@
-require "./cache"
 require "./coda"
 require "./errors"
 require "./manifest"
@@ -6,7 +5,7 @@ require "./manifest"
 module Zane
   # Changes a project's `zane.coda` and `zane-lock.coda`, which only the
   # dependency commands write, and always together (spec dependencies.md
-  # §2.3), and writes the `zane-artifacts.coda` of a release (§3.1).
+  # §2.3).
   module ProjectFiles
     # How the files `zane` writes are indented, as in the spec's examples.
     INDENT = "    "
@@ -48,23 +47,6 @@ module Zane
 
     def self.resolutions(doc : Coda::Doc) : Coda::KeyedTable
       doc.root[Manifest::RESOLUTIONS].as_keyed_table
-    end
-
-    # Writes the artifact manifest in *root* with *rows*, each a target, the
-    # URL of its archive and the archive's SHA-256, in place of the rows of
-    # the release before (spec dependencies.md §3.1).
-    def self.artifacts(root : Path, rows : Array({String, String, String})) : Nil
-      path = root / CacheEntry::ARTIFACTS
-      File.write(path, "") unless File.file?(path)
-      edited = edit(path, ->(doc : Coda::Doc) {
-        doc.root["artifacts"] = Coda::Table.new(["target", "url", "sha256"])
-        table = doc.root["artifacts"].as_table
-        rows.each do |target, url, sha256|
-          table << Coda::Row.new.insert("target", target).insert("url", url).insert("sha256", sha256)
-        end
-        nil
-      })
-      File.rename(edited, path)
     end
 
     private def self.edit(path : Path, change : Coda::Doc -> Nil) : Path
