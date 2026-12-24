@@ -43,9 +43,10 @@ on:
 permissions:
   contents: read
 
-# Two releases of one repository at once could both take the same tag.
+# Two releases of one repository at once, of either kind, could both take the
+# same tag.
 concurrency:
-  group: zane-program-release
+  group: zane-project-release
   cancel-in-progress: false
 
 defaults:

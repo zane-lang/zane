@@ -62,12 +62,21 @@ check_tag() {
 # `zane-version`, `targets` and `matrix`.
 plan() {
     local pattern shape known target runner url chosen='' runners='' matrix
-    # The tag becomes part of URLs and file names.
-    if [[ ! "$TAG" =~ ^v?[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$ ]]; then fail 'The tag is not a version such as v0.1 or v1.2.3.'; fi
+    # The tag becomes part of URLs and arguments, so it holds only what `zane`
+    # takes in one.
+    if [[ ! "$TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then fail 'The tag is not a version such as v0.1 or v1.2.3.'; fi
     pattern=$(awk '$1 == "version-pattern" { print $2 }' zane.coda | tr -d '\r')
-    # A `*`, or repeated `+` or `-`, stands for a number, and any other part
-    # for itself.
-    shape=$(sed -E 's/(^v?|\.)(\*|\++|-+)/\1[0-9]+/g; s/\./[.]/g' <<< "$pattern")
+    # A part that is a `*`, or only `+` or only `-`, stands for a number, and
+    # any other part for itself.
+    shape=$(awk '{
+        if (sub(/^v/, "")) printf "v"
+        count = split($0, parts, ".")
+        for (i = 1; i <= count; i++) {
+            if (parts[i] ~ /^([*]+|[+]+|-+)$/) parts[i] = "[0-9]+"
+            else gsub(/[^0-9A-Za-z_-]/, "[&]", parts[i])
+            printf "%s%s", (i > 1 ? "[.]" : ""), parts[i]
+        }
+    }' <<< "$pattern")
     if [[ -z "$pattern" ]] || ! grep -Exq -- "$shape" <<< "$TAG"; then
         fail "The tag $TAG does not fit the project's version-pattern, $pattern."
     fi

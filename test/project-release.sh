@@ -135,11 +135,14 @@ for tag in 1.2 v1 v1.2.3 v1.x; do TAG=$tag refuses "does not fit the project's v
 # shellcheck disable=SC2016 # The tag is meant to stay unexpanded.
 for tag in '' 'v1.2 x' 'v1.2/../x' '$(touch pwned)' -v1 $'v1.2\nv1.3'; do TAG=$tag refuses 'The tag is not a version' plan; done
 test ! -e pwned
-for row in 'v*.+.++ v1.20.3' '*.- 1.2' 'v2.* v2.4'; do
+for row in 'v*.+.++ v1.20.3' '*.- 1.2' 'v2.* v2.4' 'v1.0-rc v1.0-rc' 'v*.+.b+1 v1.2.b+1'; do
     echo "version-pattern ${row% *}" > zane.coda
     TAG=${row#* } passes plan
 done
-TAG=v1.4 refuses 'does not fit' plan
+for row in 'v2.* v1.4' 'v1.0-rc v1.0' 'v*.b+1 v1.bb1'; do
+    echo "version-pattern ${row% *}" > zane.coda
+    TAG=${row#* } refuses 'does not fit' plan
+done
 git checkout --quiet zane.coda
 TARGETS='x86_64-linux-gnu riscv64-linux-gnu' refuses 'targets may hold' plan
 TARGETS=' ' refuses 'targets names no target' plan

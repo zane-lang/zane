@@ -51,8 +51,9 @@ new tag, which has to fit the project's `version-pattern`. The workflow
    on top of the commit it built;
 3. tags that commit, and publishes the archives in the tag's GitHub release.
 
-A project links the archives when it uses the compiler that the library's
-`zane.coda` pins, and otherwise compiles the library from source
+While the compiler's major version is `0`, a project links the archives only when
+it pins the same compiler as the library, and otherwise compiles the library from
+source. From major version `1` on, any compiler of the same major links them
 ([`design/cli.md`](design/cli.md) §3.1).
 
 ### A protected branch
@@ -120,7 +121,7 @@ a downloaded program.
 | Input | Workflow | Default | Meaning |
 |---|---|---|---|
 | `tag` | both | | The tag to release |
-| `targets` | both | every target above | The targets to release for, separated by spaces. A runner with no target in the list does not run, and neither do its tests. A program can be built only for the systems of the three runners |
+| `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A runner with no target in the list does not run, and neither do its tests. A program can be built only for the systems of the three runners |
 | `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. The first release with `zane pack` is the oldest that a library can use |
 | `apt-packages` | both | | Debian packages that the Linux job installs, for the project's tests and C code |
 | `test-linux`, `test-macos`, `test-windows` | both | `zane test`, when the project has a `test/` | The shell command that tests the project on that system. bash runs it on Windows too. An empty one runs no test |

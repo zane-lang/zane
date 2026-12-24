@@ -449,8 +449,8 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   ([§14](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#14-toolchain-version)),
   so `zane` links them too. The rule applies to each `release` package of the
   graph on its own, and it compares pins, so it does not see a compiler that
-  `ZANE_COMPILER` or `PATH` puts in the pin's place. A release that lists no
-  objects for the target is refused whichever compiler built it.
+  `ZANE_COMPILER` or `PATH` puts in the pin's place. A program's build refuses
+  a release that lists no objects for the target, whichever compiler built it.
 - **C archives named by URL.** An `archive` row of a package's `c.coda` may
   name a prebuilt C library by URL and SHA-256
   ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)),
@@ -687,8 +687,8 @@ it (§2.3), since a build finds its row by that name. When the compiler fails,
 `zane` prints no such line and leaves no archive for the target, not even one
 from an earlier run.
 
-At major `0`, a release helps only the projects built by the compiler it pins
-(§3.1). Any other project compiles the library from source.
+While the compiler is of major `0`, a release helps only the projects that pin
+the same compiler (§3.1). Any other project compiles the library from source.
 
 ---
 
