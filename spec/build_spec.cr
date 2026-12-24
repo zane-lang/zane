@@ -652,6 +652,29 @@ describe Zane::Commands do
     end
   end
 
+  it "keeps no record when a project file changed after the command began, or a source is gone" do
+    with_project do |root, log|
+      backdate(root)
+      program = root / "demo"
+      File.write(program, "")
+      kept = ->(inputs : Array(String)) do
+        File.delete?(Zane::KeptBuild.path(program))
+        built = Time.utc
+        Zane::KeptBuild.keep(program, "key", [] of String, "", inputs, [root], built - 10.minutes, built)
+        File.exists?(Zane::KeptBuild.path(program))
+      end
+      Dir.mkdir(root / "fetched")
+      dependency = root / "fetched" / "dep.zn"
+      File.write(dependency, "")
+      during = Time.utc - 5.minutes
+      File.utime(during, during, dependency)
+      kept.call([dependency.to_s]).should be_true
+      kept.call([(root / "fetched" / "gone.zn").to_s]).should be_false
+      File.utime(during, during, root / "zane.coda")
+      kept.call([] of String).should be_false
+    end
+  end
+
   it "builds tier 1 of an unchanged program that ended before it was done" do
     with_project do |root, log|
       backdate(root)
@@ -684,6 +707,13 @@ describe Zane::Commands do
       File.write(root / "bin" / "demo" / "main.zn", "package demo;\n\n")
       ENV["FAKE_ZANEC_STATUS"] = "1"
       2.times { zane(Zane::Commands::Run, [] of String, root).should eq({1, "", "fake compiler error\n"}) }
+    end
+  end
+
+  it "passes over a directory named like a source when it asks what a package is" do
+    with_project do |root|
+      Dir.mkdir(root / "bin" / "demo" / "assets.zn")
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
     end
   end
 

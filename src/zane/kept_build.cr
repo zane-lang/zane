@@ -75,19 +75,25 @@ module Zane
     end
 
     # Records the build of *program* from *inputs* and the projects in *roots*,
-    # the program's own and its path dependencies', started at *started*.
-    # Nothing is recorded when a source changed since, as the build may have
-    # read it before the change.
+    # the program's own and its path dependencies'. The command began at
+    # *began* and the build at *built*. Nothing is recorded when a file of the
+    # projects changed since *began*, or another source since *built*, as the
+    # command may have read it before the change, nor when a Zane source
+    # of the build is gone. A dependency fetched by this command is written after
+    # *began*, and before *built*.
     def self.keep(program : Path, key : String, flags : Array(String), warnings : String,
-                  inputs : Array(String), roots : Array(Path), started : Time) : Nil
+                  inputs : Array(String), roots : Array(Path), began : Time, built : Time) : Nil
       kinds = roots.flat_map { |root| {"bin", "lib", Project::TEST_PACKAGE}.map { |dir| root / dir }.to_a }
       packages = kinds.flat_map { |dir| tree(dir) }
       own = packages.flat_map { |dir| Dir.children(dir).select(&.ends_with?(".zn")).map { |e| (dir / e).to_s } }
       manifests = roots.flat_map { |root| [(root / Manifest::FILE).to_s, (root / Manifest::LOCK).to_s] }
       files = {} of String => Stamp?
+      edited = (own + manifests).to_set
       (inputs + own + manifests + [program.to_s]).each do |path|
         stamp = files[path] = stamp(path)
-        return if stamp && SOURCES.includes?(File.extname(path)) && !stamp.settled?(started)
+        extension = File.extname(path)
+        return if stamp.nil? && extension == ".zn"
+        return if stamp && SOURCES.includes?(extension) && !stamp.settled?(edited.includes?(path) ? began : built)
       end
       read = (inputs + own).select { |p| files[p] && LISTED.includes?(File.extname(p)) }
       directories = read.map { |p| File.dirname(p) } + (kinds + packages).map(&.to_s)

@@ -39,12 +39,14 @@ module Zane
     def flags(flags : Array(String), target : String, strict : Bool = false, & : -> Compiler) : Array(String)
       packages = packages(flags)
       return [] of String if packages.empty?
-      ready(flags, target, yield).try { |ready| return ready }
+      compiler = yield
+      ready(flags, target, compiler).try { |ready| return ready }
       unlisted = packages.reject { |_, dir| @listed.includes?({dir, target}) }
       unless unlisted.empty?
-        if list = list(unlisted, target, yield, strict)
+        asked = unlisted.transform_values { |dir| question(dir, compiler) }
+        if list = list(unlisted, target, compiler, strict)
           list.uniq(&.[0]).each { |sha256, url, id| provide(sha256, url, id, unlisted[id]? || id) }
-          keep(unlisted, target, yield, list)
+          keep(unlisted, target, compiler, asked, list)
           unlisted.each_value { |dir| @listed << {dir, target} }
         end
       end
@@ -58,7 +60,7 @@ module Zane
       packages = packages(flags)
       return [] of String if packages.empty?
       hashes = packages.flat_map do |_, dir|
-        answer = @answers.find("archives", dir, target, compiler, File.read(Path[dir] / "c.coda"))
+        answer = @answers.find("archives", dir, target, question(dir, compiler))
         answer ? answer.split : return
       end
       return unless hashes.all? { |sha256| File.file?(@dir / sha256) }
@@ -66,10 +68,15 @@ module Zane
       ["--archives", @dir.to_s]
     end
 
-    private def keep(packages : Hash(String, String), target : String, compiler : Compiler, list : Array({String, String, String})) : Nil
+    private def question(dir : String, compiler : Compiler) : String
+      Answers.question(compiler, File.read(Path[dir] / "c.coda"))
+    end
+
+    private def keep(packages : Hash(String, String), target : String, compiler : Compiler, asked : Hash(String, String),
+                     list : Array({String, String, String})) : Nil
       packages.each do |id, dir|
         answer = list.select { |_, _, of| of == id }.map(&.[0]).join('\n')
-        @answers.keep("archives", dir, target, compiler, File.read(Path[dir] / "c.coda"), answer)
+        @answers.keep("archives", dir, target, asked[id], answer) { question(dir, compiler) }
       end
     end
 

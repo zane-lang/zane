@@ -40,6 +40,8 @@ module Zane::Commands
     @archives = CArchives.new
     @reached = Reached.new
     @build_arguments = [] of String
+    # When the command started, before it read any of the project's files.
+    @started : Time = Time.utc
     # Which packages of `bin/` are plugins, as the compiler answered.
     @plugins = {} of Layout::Program => Bool
 
@@ -115,18 +117,25 @@ module Zane::Commands
     # cannot answer.
     private def root_kind(program : Layout::Program) : String?
       dir = program.dir.to_s
-      sources = Dir.children(dir).select(&.ends_with?(".zn")).sort!.map { |name| {name, File.read(program.dir / name)} }
-      kept = @answers.find("root-kind", dir, Target::HOST, compiler, sources.to_json)
+      asked = root_kind_question(program)
+      kept = @answers.find("root-kind", dir, Target::HOST, asked)
       return kept if kept
       file = File.tempname("zane-root-kind", ".txt")
       begin
         quiet = IO::Memory.new
         flags = ["--root-kind", file, "--root", "--package", "#{program.name}=#{dir}"]
         return unless compiler.run(flags, quiet, quiet) == 0
-        File.read(file).strip.tap { |kind| @answers.keep("root-kind", dir, Target::HOST, compiler, sources.to_json, kind) }
+        File.read(file).strip.tap do |kind|
+          @answers.keep("root-kind", dir, Target::HOST, asked, kind) { root_kind_question(program) }
+        end
       ensure
         File.delete?(file)
       end
+    end
+
+    private def root_kind_question(program : Layout::Program) : String
+      names = Dir.children(program.dir).select { |name| name.ends_with?(".zn") && File.file?(program.dir / name) }
+      Answers.question(compiler, names.sort!.map { |name| {name, File.read(program.dir / name)} }.to_json)
     end
 
     # The packages the project depends on, their sources fetched.
@@ -394,7 +403,7 @@ module Zane::Commands
       if status == 0 && File.exists?(inputs)
         warnings = String.build { |all| Commands.report(g, all); all << text }
         roots = [workspace.root] + g.path_roots
-        KeptBuild.keep(path, kept_key, narrowed, warnings, File.read_lines(inputs) + [compiler.path], roots, started)
+        KeptBuild.keep(path, kept_key, narrowed, warnings, File.read_lines(inputs) + [compiler.path], roots, @started, started)
       end
       {status, narrowed}
     ensure

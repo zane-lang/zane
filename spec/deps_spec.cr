@@ -1975,7 +1975,7 @@ describe Zane::CArchives do
       zane(["cache", "clean", "--stale"], project)[0].should eq 0
       File.exists?(partial).should be_false
       File.exists?(c_archive_path("for all")).should be_true
-      Zane::Answers.new.keep("root-kind", "p", "t", Zane::Compiler.new(FAKE_ZANEC), "text", "x" * 5_000_000)
+      Zane::Answers.new.keep("root-kind", "p", "t", "asked", "x" * 5_000_000) { "asked" }
       zane(["cache", "clean"], project)[1].should match /: 4\.\d+MiB freed/
       Dir.exists?(Zane::Home.archives).should be_false
       Dir.exists?(Zane::Home.answers).should be_false
