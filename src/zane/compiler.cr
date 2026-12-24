@@ -163,12 +163,13 @@ module Zane
                             "and the compiler at #{@path} is too old to read one from a file; " \
                             "`zane toolchain update` moves the project to the newest compiler release")
       end
-      file = File.tempfile("zane-arguments", ".txt") do |io|
-        args.each { |arg| io << arg << '\0' }
-      end
+      file = File.tempfile("zane-arguments", ".txt")
       begin
+        args.each { |arg| file << arg << '\0' }
+        file.close
         yield ["@#{file.path}"]
       ensure
+        file.close rescue nil
         file.delete
       end
     end
