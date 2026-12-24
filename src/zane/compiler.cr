@@ -163,15 +163,29 @@ module Zane
                             "and the compiler at #{@path} is too old to read one from a file; " \
                             "`zane toolchain update` moves the project to the newest compiler release")
       end
+      file = arguments_file(args)
+      begin
+        yield ["@#{file}"]
+      ensure
+        File.delete?(file)
+      end
+    end
+
+    # Writes *args* to a temporary file, each ended by a NUL, and returns its
+    # path.
+    private def arguments_file(args : Array(String)) : String
       file = File.tempfile("zane-arguments", ".txt")
       begin
         args.each { |arg| file << arg << '\0' }
         file.close
-        yield ["@#{file.path}"]
-      ensure
+      rescue error : IO::Error
         file.close rescue nil
         file.delete
+        raise error
       end
+      file.path
+    rescue error : IO::Error
+      raise UserError.new("cannot write the compiler's arguments to a temporary file: #{error.message}")
     end
 
     # Whether the compiler has `@FILE`, by the usage it prints when it is given

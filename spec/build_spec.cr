@@ -108,7 +108,7 @@ private def zane(command, args : Array(String), dir : Path)
 end
 
 # Runs the block as on a system that runs no command longer than *limit*.
-private def with_command_limit(limit : Int32, &)
+private def with_command_limit(limit : Int32, & : -> T) : T forall T
   before = Zane::Compiler.command_limit
   Zane::Compiler.command_limit = limit
   yield
@@ -619,10 +619,15 @@ describe Zane::Commands do
 
   it "builds both tiers from commands in files when they are too long" do
     with_project do |root, log|
-      with_command_limit(1) { zane(Zane::Commands::Run, [] of String, root)[0].should eq 0 }
-      # Tier 1, which runs beside the rest, may log at any point.
-      logged(log).should contain "@FILE"
-      logged(log).any?(&.starts_with?("--build #{root / "out" / "run" / "demo#{EXE}"} --tiered --root ")).should be_true
+      # The program waits for tier 1, so both have logged when it ends.
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      status, output, _ = with_command_limit(1) { zane(Zane::Commands::Run, ["--", "@missing"], root) }
+      status.should eq 0
+      output.should contain "@missing"
+      run = root / "out" / "run"
+      ["--build #{run / "demo#{EXE}"} --tiered --root ", "--tier-up #{run / "demo.tier1#{TIER}"} --root "].each do |command|
+        logged(log).each_cons_pair.any? { |marker, line| marker == "@FILE" && line.starts_with?(command) }.should be_true
+      end
     end
   end
 

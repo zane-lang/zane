@@ -64,9 +64,10 @@ require "../../src/zane/target"
 #   does. With `FAKE_LSP_LOG_BYTES` set, it writes that many bytes to
 #   standard error instead of copying, and exits.
 # - `@FILE` alone takes the arguments from FILE, each ended by a NUL, and logs
-#   a line `@FILE` first. With no arguments, the fake compiler under a name
-#   that holds `zanec` prints its usage and exits with 2; the usage names
-#   `@FILE` unless `FAKE_NO_ARGUMENTS_FILE` is set.
+#   a line `@FILE` first. With no arguments, the fake compiler prints its
+#   usage and exits with 2; the usage names `@FILE` unless
+#   `FAKE_NO_ARGUMENTS_FILE` is set. A program is told from the compiler by
+#   `ZANE_TIER_UP`, which `zane` sets for each program it runs.
 # - Run as the program that `--build` produced, it prints its arguments and
 #   exits with `FAKE_PROGRAM_STATUS`. With `FAKE_PROGRAM_TIER` set, it first
 #   waits for the file `ZANE_TIER_UP` names, and writes that name to
@@ -120,14 +121,16 @@ def reached : Array(String)
   found
 end
 
-if ARGV.size == 1 && ARGV[0].starts_with?('@')
+program = ENV.has_key?("ZANE_TIER_UP")
+
+if !program && ARGV.size == 1 && ARGV[0].starts_with?('@')
   arguments = File.read(ARGV[0].lchop('@')).split('\0')
   raise "the arguments' file does not end in a NUL" unless arguments.pop.empty?
   ARGV.replace(arguments)
   ENV["FAKE_ZANEC_LOG"]?.try { |log| File.open(log, "a", &.puts("@FILE")) }
 end
 
-if ARGV.empty? && Path[Process.executable_path.not_nil!].stem.includes?("zanec")
+if !program && ARGV.empty?
   STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
   STDERR.puts "       zanec @FILE" unless ENV["FAKE_NO_ARGUMENTS_FILE"]?
   exit 2
