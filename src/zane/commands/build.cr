@@ -622,7 +622,8 @@ module Zane::Commands
     end
 
     def run : Int32
-      # Only a program that `zane run` built, so no plugin, has a record.
+      # A plugin is never run, so it has no record, and the compiler need not be
+      # asked whether the one package is a plugin before the record is read.
       if (named = programs(@program)).size == 1
         status = run_unchanged(output_in("run", named.first.name, nil), @program_args)
         return status if status

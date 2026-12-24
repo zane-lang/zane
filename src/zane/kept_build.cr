@@ -6,7 +6,7 @@ module Zane
   # The record beside a program that `run` or `test` built, of the files it was
   # built from. While none of them has changed, the next `run` or `test` starts
   # the program at once, without running the compiler (docs/design/cli.md
-  # §3.2).
+  # §2.4).
   #
   # The files are those the compiler lists (`zanec --inputs`), some of them
   # paths where a header would be read if it were there, and, in the project
@@ -27,8 +27,13 @@ module Zane
     record Stamp, size : Int64, seconds : Int64, nanoseconds : Int32 do
       include JSON::Serializable
 
-      def time : Time
-        Time.unix(seconds) + nanoseconds.nanoseconds
+      # Whether the file was last modified so long before *started* that a
+      # change since would show. A system stamps a file with the time of its
+      # last clock tick, and some file systems keep whole seconds, or every
+      # other one.
+      def settled?(started : Time) : Bool
+        grain = nanoseconds == 0 ? 2.seconds : 10.milliseconds
+        Time.unix(seconds) + nanoseconds.nanoseconds < started - grain
       end
     end
 
@@ -82,7 +87,7 @@ module Zane
       files = {} of String => Stamp?
       (inputs + own + manifests + [program.to_s]).each do |path|
         stamp = files[path] = stamp(path)
-        return if stamp && SOURCES.includes?(File.extname(path)) && stamp.time >= started
+        return if stamp && SOURCES.includes?(File.extname(path)) && !stamp.settled?(started)
       end
       read = (inputs + own).select { |p| files[p] && LISTED.includes?(File.extname(p)) }
       directories = read.map { |p| File.dirname(p) } + (kinds + packages).map(&.to_s)

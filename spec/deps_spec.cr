@@ -822,6 +822,28 @@ describe Zane::Commands::Add do
     end
   end
 
+  it "builds a program again once a path dependency's source, manifest or lock file changed" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      local = registry.dir / "math"
+      zane(["dev", "math", local.to_s], project)[0].should eq 0
+      builds = -> do
+        sleep 20.milliseconds
+        File.delete?(log)
+        zane(["run"], project)[0].should eq 0
+        File.exists?(log) && File.read_lines(log).any?(&.starts_with?("--build "))
+      end
+      builds.call.should be_true
+      source = Dir.glob((local / "lib" / "**" / "*.zn").to_posix.to_s).first
+      [source, local / "zane.coda", local / "zane-lock.coda"].each do |file|
+        builds.call.should be_false
+        File.open(file, "a", &.puts)
+        builds.call.should be_true
+      end
+    end
+  end
+
   it "keeps a path dependency rather than switching it to source" do
     with_registry do |registry, project|
       registry.publish("math", "v1.0")

@@ -636,8 +636,22 @@ describe Zane::Commands do
     end
   end
 
+  it "keeps no record of a build whose source changed while it ran" do
+    with_project do |root, log|
+      source = root / "bin" / "demo" / "main.zn"
+      # A time after the build's start, as a change during the build has.
+      File.utime(Time.utc + 1.hour, Time.utc + 1.hour, source)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_false
+      File.utime(Time.utc - 1.hour, Time.utc - 1.hour, source)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_true
+    end
+  end
+
   it "builds tier 1 of an unchanged program that ended before it was done" do
     with_project do |root, log|
+      sleep 20.milliseconds
       ENV["FAKE_TIER_HANG"] = "1"
       zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
       ENV.delete("FAKE_TIER_HANG")

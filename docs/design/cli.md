@@ -287,8 +287,8 @@ and shows the warnings of the build again. A record beside the program,
 - the compiler's path, the build's arguments, `zane`'s own version, and the
   `ZANE_*` and `ZIG` variables.
 
-When a source was modified after the build started, `zane` writes no record,
-since the build may have read the file before the change. The record does not
+When a source was modified after the build started, or just before it, `zane`
+writes no record, since the build may have read the file before the change. The record does not
 hold the system's shared libraries or the files of the toolchain beside the
 compiler, so after a change to one of those, `zane clean` makes the next run
 build again.
@@ -403,7 +403,8 @@ instead, which reports the error before anything is downloaded.
 C archive that the build's packages name by URL, or when they name none, since
 nothing is then downloaded that the build may not reach. The build itself lists
 the packages it reaches (`--link-after`, §5) before `zane` fetches or compiles
-any object, and reports an error in the program first.
+any object. It checks the program first, so most errors are reported before
+that; a few are found while the objects are picked.
 
 The project's compiler compiles the project and each `source` and path
 dependency, reads every package a build reaches, and rewrites and links the

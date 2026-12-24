@@ -154,12 +154,18 @@ module Zane
       outer = @active ? @begun : nil
       return yield unless outer
       @active = false
-      result = yield
-      done
-      @active = true
-      @begun = outer
-      @updates.send(outer)
-      result
+      begin
+        result = yield
+        done
+        result
+      rescue error
+        fail
+        raise error
+      ensure
+        @active = true
+        @begun = outer
+        @updates.send(outer)
+      end
     end
 
     # Runs a program as the step *label*, done as *summary*. The block runs
