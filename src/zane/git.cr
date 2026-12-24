@@ -91,6 +91,11 @@ module Zane
       output.to_s.strip
     end
 
+    # Whether two commit hashes, either of them abbreviated, are one commit.
+    def self.same_commit?(a : String, b : String) : Bool
+      a.starts_with?(b) || b.starts_with?(a)
+    end
+
     private def self.run(args : Array(String), output, error) : Process::Status
       Process.run("git", args, output: output, error: error)
     rescue File::NotFoundError

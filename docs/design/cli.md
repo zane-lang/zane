@@ -409,7 +409,9 @@ that; a few are found while the objects are picked.
 The project's compiler compiles the project and each `source` and path
 dependency, reads every package a build reaches, and rewrites and links the
 objects; a `release` dependency's objects come from its own `zane-version`,
-unless a plugin links it, for which the project's compiler compiles it too. Once the sources are read, and before any archive is downloaded,
+unless a plugin links it or, at major `0`, another compiler than the
+project's built them (**Which compiler built the objects**, below): the
+project's compiler then compiles it too. Once the sources are read, and before any archive is downloaded,
 `zane` refuses a package whose `zane-version` is of a major other than the
 project's, or newer than the project's, naming each such package
 ([§14](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#14-toolchain-version)).
@@ -434,6 +436,21 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   ([§5](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#5-fetching)).
   It then unpacks the archive into `artifacts/<target>/build/`, refusing it
   whole if any entry is not a directory or regular file under `build/`.
+- **Which compiler built the objects.** A release's own checkout names the
+  compiler that built its objects, in its `zane-version` and `zane-commit`
+  ([§3.2](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#32-publishing-a-release)).
+  When the project's compiler is of major `0`, `zane` links the objects only
+  if the project pins that same compiler, by both fields. Otherwise it
+  downloads no archive, compiles the dependency from its checkout as a `source`
+  dependency is compiled, and prints a note that names both compilers. Two
+  compilers of major `0` may lay out one value differently, and the linker
+  reports nothing when a program mixes their objects. From major `1` on, a
+  compiler links the objects of every earlier compiler of its major
+  ([§14](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#14-toolchain-version)),
+  so `zane` links them too. The rule applies to each `release` package of the
+  graph on its own, and it compares pins, so it does not see a compiler that
+  `ZANE_COMPILER` or `PATH` puts in the pin's place. A release that lists no
+  objects for the target is refused whichever compiler built it.
 - **C archives named by URL.** An `archive` row of a package's `c.coda` may
   name a prebuilt C library by URL and SHA-256
   ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)),
@@ -466,7 +483,7 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   arguments, so `build/<target>.coda` records that the archive read them,
   and the dependency is compiled from source as a `source` dependency is.
 - **Compiling from source.** Those library packages of a `source` dependency,
-  or of any dependency of a plugin, that the build reaches are compiled on their own, optimized, from its checkout, into `build-from-source/<target>/package.o`, with the
+  of a release whose objects `zane` does not link, or of any dependency of a plugin, that the build reaches are compiled on their own, optimized, from its checkout, into `build-from-source/<target>/package.o`, with the
   files the compiler writes beside it (§5), named with its stamp, against the versions its own lock file pins
   ([§12.1](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#121-source-compilation-is-explicit-opt-in)).
   `build-from-source/<target>.coda` records the commit, target and compiler

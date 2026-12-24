@@ -224,6 +224,13 @@ module Zane
         @fixed_region, @spawned_fixed_region)
     end
 
+    # The compiler the two files pin, its tag and commit. A dependency's
+    # prebuilt objects were built by the compiler its files pin (§3.2). The tag
+    # is empty when the manifest names none.
+    def toolchain : {String, String}
+      {@zane_version || "", @zane_commit}
+    end
+
     # The manifest built by the compiler release *tag*, its lock pinning
     # *commit* (§14).
     def with_compiler(tag : String, commit : String) : Manifest
