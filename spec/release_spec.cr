@@ -176,11 +176,11 @@ describe Zane::Commands::Release do
     with_library do |root, log|
       release(root, "v1.2")[0].should eq 0
       File.delete(log)
-      release(root, "v1.3", "--targets", "x86_64-windows-gnu", "aarch64-macos", "x86_64-windows-gnu")[0].should eq 0
-      artifacts(root).map(&.first(2)).should eq ["x86_64-windows-gnu", "aarch64-macos"].map { |target|
+      release(root, "v1.3", "--targets", "riscv64-linux-gnu", "loongarch64-linux-gnu", "riscv64-linux-gnu")[0].should eq 0
+      artifacts(root).map(&.first(2)).should eq ["riscv64-linux-gnu", "loongarch64-linux-gnu"].map { |target|
         [target, "https://github.com/zane-spec/shapes/releases/download/v1.3/shapes-#{target}.tar.gz"]
       }
-      File.read_lines(log).map { |run| run[/--target (\S+)/, 1] }.should eq ["x86_64-windows-gnu", "aarch64-macos"]
+      File.read_lines(log).map { |run| run[/--target (\S+)/, 1] }.should eq ["riscv64-linux-gnu", "loongarch64-linux-gnu"]
       git(root, "tag").lines.should eq ["v1.2", "v1.3"]
     end
   end
