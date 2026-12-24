@@ -16,6 +16,17 @@ sha256() {
     echo "${sum%% *}"
 }
 
+# The value of the key given in zane.coda, which may stand in quotes.
+manifest() {
+    awk -v key="$1" '$1 == key { gsub(/\r|"/, "", $2); print $2; exit }' zane.coda
+}
+
+# Refuse to build when the tests changed a file of the commit, since the
+# release's tag names the commit alone.
+refuse_changes() {
+    git diff --quiet HEAD -- || fail "The tests changed files of the commit: $(git diff --name-only HEAD -- | tr '\n' ' ')"
+}
+
 # The runner that builds each target. A program is built only for the runners'
 # own systems, where its tests run too.
 runner_of() {
@@ -65,7 +76,7 @@ plan() {
     # The tag becomes part of URLs and arguments, so it holds only what `zane`
     # takes in one.
     if [[ ! "$TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then fail 'The tag is not a version such as v0.1 or v1.2.3.'; fi
-    pattern=$(awk '$1 == "version-pattern" { print $2 }' zane.coda | tr -d '\r')
+    pattern=$(manifest version-pattern)
     # A part that is a `*`, or only `+` or only `-`, stands for a number, and
     # any other part for itself.
     shape=$(awk '{
@@ -132,6 +143,7 @@ run_tests() {
 # Pack the archive of each target in TARGETS, and record their checksums.
 pack() {
     local target headers name compiler wrapper=''
+    refuse_changes
     if [[ -n "${ARM64_HEADERS//[[:space:]]/}" && " $TARGETS " == *" aarch64-linux-gnu "* ]]; then
         # Debian's headers of the names given are the same for each
         # architecture, but /usr/include as a whole holds this machine's C
@@ -141,7 +153,7 @@ pack() {
             [[ "$name" =~ ^[A-Za-z0-9_.+-]+$ && -e "/usr/include/$name" ]] || fail "arm64-headers: /usr/include has no $name."
             ln -s "/usr/include/$name" "$headers/$name"
         done
-        compiler=$(awk '$1 == "zane-version" { print $2 }' zane.coda | tr -d '\r')
+        compiler=$(manifest zane-version)
         wrapper=$headers/.zig-cc
         printf '#!/bin/sh\nexec "%s" "$@" -I "%s"\n' \
             "${ZANE_HOME:-$HOME/.zane}/toolchains/$compiler/bin/zig-cc" "$headers" > "$wrapper"
@@ -164,8 +176,10 @@ pack() {
 # leaves no incomplete public release. A failure before the tag exists takes the
 # draft back, so the workflow can run again.
 draft() {
+    gh release create "$TAG" --title "$TAG" --generate-notes --draft
+    # Only from here on is the draft this run's own.
     trap 'gh release delete "$TAG" --yes || true' EXIT
-    gh release create "$TAG" dist/* --title "$TAG" --generate-notes --draft
+    gh release upload "$TAG" dist/*
 }
 
 create_ref() {
@@ -211,6 +225,7 @@ publish_library() {
 # put them into one archive in out/release/upload/.
 build() {
     local dir name built count=0 archive
+    refuse_changes
     archive=${GH_REPO##*/}-$TARGETS
     dir=$PWD/out/release/$archive
     rm -rf out/release
@@ -250,6 +265,7 @@ publish_programs() {
     draft
     commit=$(tagged_commit)
     [[ -n "$commit" ]] || create_ref "$GITHUB_SHA"
+    [[ "${commit:-$GITHUB_SHA}" == "$GITHUB_SHA" ]] || fail "The tag $TAG moved to another commit than the one that was built."
     trap - EXIT
     gh release edit "$TAG" --draft=false
 }

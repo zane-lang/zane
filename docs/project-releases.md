@@ -163,5 +163,7 @@ seconds of a run can leave one of these behind:
 
 - The release's commit on the branch, without a tag. Run the workflow
   again on the branch, which now begins from that commit.
-- The tag, with a release that is still a draft. Publish the draft by hand on
-  the repository's releases page. Its archives are complete.
+- The tag, with a release that is still a draft. For a library, publish the draft
+  by hand on the repository's releases page: the workflow creates the tag only
+  after it uploaded every archive. For a program, delete the draft and run the
+  workflow again, since the tag may be older than the draft.

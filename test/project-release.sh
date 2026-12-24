@@ -17,8 +17,8 @@ echo "$*" >> "$LOG"
 [[ -z "$FAIL_AT" || "$*" != *"$FAIL_AT"* ]] || { echo 'HTTP 500' >&2; exit 1; }
 if [[ "$1" == release ]]; then
     case "$2" in
-        create) shift 3; mkdir -p "$RELEASES/$TAG"; while [[ "$1" != --* ]]; do cp "$1" "$RELEASES/$TAG/"; shift; done
-            [[ " $* " == *' --draft '* ]]; echo draft > "$RELEASES/$TAG/state" ;;
+        create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]]; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
+        upload) [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
         edit) [[ "$*" == "release edit $TAG --draft=false" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
         delete) mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG" "$RELEASES-deleted/" ;;
         *) exit 9 ;;
@@ -135,7 +135,7 @@ for tag in 1.2 v1 v1.2.3 v1.x; do TAG=$tag refuses "does not fit the project's v
 # shellcheck disable=SC2016 # The tag is meant to stay unexpanded.
 for tag in '' 'v1.2 x' 'v1.2/../x' '$(touch pwned)' -v1 $'v1.2\nv1.3'; do TAG=$tag refuses 'The tag is not a version' plan; done
 test ! -e pwned
-for row in 'v*.+.++ v1.20.3' '*.- 1.2' 'v2.* v2.4' 'v1.0-rc v1.0-rc' 'v*.+.b+1 v1.2.b+1'; do
+for row in 'v*.+.++ v1.20.3' '*.- 1.2' 'v2.* v2.4' 'v1.0-rc v1.0-rc' 'v*.+.b+1 v1.2.b+1' '"v*.+" v1.2'; do
     echo "version-pattern ${row% *}" > zane.coda
     TAG=${row#* } passes plan
 done
@@ -231,12 +231,25 @@ echo x >> archives/x86_64-macos.tar.gz
 refuses 'The archive for x86_64-macos' publish-library
 unchanged
 library
+FAIL_AT='release upload' refuses 'HTTP 500' publish-library
+unchanged
+library
 FAIL_AT='release create' refuses 'HTTP 500' publish-library
 unchanged
+if grep -q 'release delete' "$LOG"; then fail 'a run deleted a draft it did not make'; fi
 library
 git -C "$ORIGIN" tag v1.2
 refuses 'The tag v1.2 already exists' publish-library
 test -z "$(ls "$RELEASES")"
+
+# Tests that change a file of the commit stop the release; new files do not.
+start
+echo new > test/shapes/image.actual.png
+echo 'zane-version v0.2' > zane.coda
+ARM64_HEADERS='' refuses 'The tests changed files of the commit: zane.coda' pack
+TARGETS=x86_64-linux-gnu refuses 'The tests changed files of the commit: zane.coda' build
+git checkout --quiet zane.coda
+TARGETS=x86_64-linux-gnu ARM64_HEADERS='' passes pack
 
 # A target that does not compile is named.
 start

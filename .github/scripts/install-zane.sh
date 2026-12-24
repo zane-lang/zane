@@ -42,5 +42,5 @@ echo "$bin" >> "$GITHUB_PATH"
 "$temp/$name" --version
 
 # `zane` checks the compiler's own checksum.
-compiler=$(awk '$1 == "zane-version" { print $2 }' zane.coda | tr -d '\r')
+compiler=$(awk '$1 == "zane-version" { gsub(/\r|"/, "", $2); print $2; exit }' zane.coda)
 "$temp/$name" toolchain install "$compiler"
