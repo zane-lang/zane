@@ -9,7 +9,7 @@ module Zane
   # installers do (docs/design/cli.md §4.2).
   module SelfUpdate
     URL = "https://github.com/zane-lang/zane"
-    TAG = /\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*))?\z/
+    TAG = /\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z/
 
     # Where Windows leaves the binary it replaced, until the next run deletes it.
     OLD_PREFIX = ".zane-old-"
@@ -35,11 +35,10 @@ module Zane
       {% end %}
     end
 
-    # The components of a CLI tag, a missing patch counting as 0, or nil when
-    # *tag* is not one.
+    # The components of a CLI tag, or nil when *tag* is not one.
     def self.version(tag : String) : Array(Int32)?
       return unless match = TAG.match(tag)
-      [match[1].to_i, match[2].to_i, (match[3]? || "0").to_i]
+      [match[1].to_i, match[2].to_i]
     end
 
     # The outcome of an update to the binary at *path*: installed *tag*, found the
@@ -58,7 +57,7 @@ module Zane
     def self.run(tag : String? = nil, asset : String? = self.asset,
                  progress : Progress = Progress.current) : Result
       if tag && !version(tag)
-        raise UserError.new("`#{tag}` is not a zane version; use vMAJOR.MINOR or vMAJOR.MINOR.PATCH, such as v0.1")
+        raise UserError.new("`#{tag}` is not a zane version; use vMAJOR.MINOR, such as v0.1")
       end
       raise UserError.new("no zane release is built for this platform; build zane from source") unless asset
       target = executable.call
@@ -83,7 +82,7 @@ module Zane
         raise UserError.new("the zane release has the invalid tag `#{published}`") unless version(published)
         progress.done("The latest zane release is #{published}")
       end
-      # v0.2 and v0.2.0 are one release, so versions compare as numbers.
+      # Versions compare as numbers, since v0.10 is newer than v0.9.
       latest = version(published).not_nil!
       return Result.new(published, Outcome::Current, target) if latest == installed
       return Result.new(published, Outcome::Newer, target) if !tag && latest < installed

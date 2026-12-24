@@ -1,12 +1,17 @@
+# Builds and publishes a release. release-minor.yml and release-major.yml start it.
 name: Release
 
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      version:
-        description: 'Release tag (for example v0.0 or v0.1.0)'
+      bump:
+        description: Which part of the newest version to raise, `minor` or `major`
         required: true
         type: string
+      confirm:
+        description: The tag of the new major, typed by the person who releases it
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,16 +25,16 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.validate.outputs.version }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate the version and source
-        id: validate
+      - name: Work out the version
+        id: version
         env:
-          VERSION: ${{ inputs.version }}
-          SOURCE_REF: ${{ github.ref }}
+          BUMP: ${{ inputs.bump }}
+          CONFIRM: ${{ inputs.confirm }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           SOURCE_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
@@ -37,14 +42,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$SOURCE_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
-            echo "::error::Run releases from $DEFAULT_BRANCH."
-            exit 1
-          fi
-          if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$ ]]; then
-            echo "::error::Use a tag such as v0.0 or v0.1.0."
-            exit 1
-          fi
+          VERSION=$(bash .github/scripts/next-version.sh)
+          export VERSION
           bash .github/scripts/release-tag.sh check
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -92,4 +91,6 @@ jobs:
           gh release create "$VERSION" dist/* --verify-tag \
             --title "$VERSION" --generate-notes --draft
       - name: Publish the complete release
-        run: gh release edit "$VERSION" --draft=false --latest
+        run: |
+          latest=$(bash .github/scripts/next-version.sh latest "$VERSION")
+          gh release edit "$VERSION" --draft=false --latest="$latest"

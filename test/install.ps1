@@ -79,6 +79,9 @@ try {
     Expect-Failure 'v0.0; unexpected'
     Expect-Failure "v0.0`n"
     Expect-Failure v00.0
+    $requests = $zaneTestState.Requests.Count
+    Expect-Failure v0.0.0
+    if ($zaneTestState.Requests.Count -ne $requests) { throw 'A version with a patch number was downloaded' }
     $env:PROCESSOR_ARCHITECTURE = 'ARM64'
     Expect-Failure v0.0
     Write-Host 'Windows installer integration tests passed'

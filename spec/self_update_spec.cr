@@ -115,12 +115,12 @@ describe Zane::SelfUpdate do
   it "installs the version named, older ones included" do
     with_cli_releases("v0.3") do |registry|
       registry.publish("v0.3")
-      registry.publish("v0.2.1", latest: false)
-      status, output, _ = self_update("v0.2.1")
+      registry.publish("v0.2", latest: false)
+      status, output, _ = self_update("v0.2")
       status.should eq 0
-      output.should eq "Updated zane v0.3 -> v0.2.1 at #{registry.executable}.\n"
-      File.read(registry.executable).should eq "new zane v0.2.1"
-      registry.fetched.should eq ["#{registry.base("v0.2.1")}/SHA256SUMS", "#{registry.base("v0.2.1")}/#{ASSET}"]
+      output.should eq "Updated zane v0.3 -> v0.2 at #{registry.executable}.\n"
+      File.read(registry.executable).should eq "new zane v0.2"
+      registry.fetched.should eq ["#{registry.base("v0.2")}/SHA256SUMS", "#{registry.base("v0.2")}/#{ASSET}"]
     end
   end
 
@@ -135,13 +135,12 @@ describe Zane::SelfUpdate do
     end
   end
 
-  it "counts a missing patch as 0, so v0.2.0 is already v0.2" do
-    with_cli_releases("v0.2.0") do |registry|
-      registry.publish("v0.2")
-      status, output, _ = self_update
-      status.should eq 0
-      output.should contain "zane v0.2 is already installed"
-      File.read(registry.executable).should eq "old zane"
+  it "refuses a version with a patch number" do
+    with_cli_releases("v0.3") do |registry|
+      status, _, error = self_update("v0.2.1")
+      status.should eq 1
+      error.should contain "`v0.2.1` is not a zane version; use vMAJOR.MINOR, such as v0.1"
+      registry.fetched.should be_empty
     end
   end
 

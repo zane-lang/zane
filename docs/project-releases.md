@@ -15,16 +15,35 @@ fails, nothing is released.
 
 ## A library
 
-Save this as `.github/workflows/release.yml`:
+Save this as `.github/workflows/release-minor.yml`:
 
 ```yaml
-name: Release
+name: Release minor
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    uses: zane-lang/zane/.github/workflows/library-release.yml@main
+    with:
+      bump: minor
+```
+
+And this as `.github/workflows/release-major.yml`:
+
+```yaml
+name: Release major
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: The tag to release, such as v0.1
+      confirm:
+        description: To confirm, type the tag of the new major, such as v1.0
         required: true
         type: string
 
@@ -36,11 +55,13 @@ jobs:
       contents: write
     uses: zane-lang/zane/.github/workflows/library-release.yml@main
     with:
-      tag: ${{ inputs.tag }}
+      bump: major
+      confirm: ${{ inputs.confirm }}
 ```
 
-Then open **Actions → Release → Run workflow**, choose the branch and enter a
-new tag, which has to fit the project's `version-pattern`. The workflow
+Then open **Actions → Release minor → Run workflow**. For a new major, open
+**Release major** instead and type its tag, such as `v1.0`. The workflow works
+out the tag, as [below](#which-tag-a-release-gets), and
 
 1. packs the objects of the library packages with `zane pack`. The Linux job
    packs for `x86_64-linux-gnu` and `aarch64-linux-gnu`, the macOS job for
@@ -56,6 +77,25 @@ it pins the same compiler as the library, and otherwise compiles the library fro
 source. From major version `1` on, any compiler of the same major links them
 ([`design/cli.md`](design/cli.md) §3.1).
 
+### Which tag a release gets
+
+Tags have the form `vMAJOR.MINOR`, and the project's `version-pattern` is
+`v*.+`. The workflow works out the next tag, so a release cannot skip a version:
+
+- `bump: minor` raises the minor of the newest tag, `v0.9` to `v0.10`. The first
+  release is `v0.1`. A branch without a commit since that tag is refused.
+- `bump: major` starts the next major, `v0.9` to `v1.0`. The run stops unless
+  `confirm` holds exactly that tag.
+
+The default branch carries the newest major. To fix a bug in an older one,
+make a branch from its last tag, named after the major, such as `v1` from
+`v1.8`. **Release minor** on that branch releases `v1.9`, which does not become
+the repository's latest release. Other branches cannot release.
+
+A project whose tags have another form leaves `bump` out and gives the whole tag
+as `tag`. It has to fit the `version-pattern`, and nothing checks that it
+comes next.
+
 ### A protected branch
 
 The workflow adds the commit of step 2 to the branch it runs on. When the branch
@@ -68,12 +108,12 @@ creates tags has to let the workflow create this one.
 
 ## A program or a plugin
 
-Take the file above and call `program-release.yml` instead. The workflow runs
+Take the two files above and call `program-release.yml` instead. The workflow runs
 `zane build` on each runner and publishes one archive for each system, a
 `.tar.gz` or, for Windows, a `.zip`, named after the repository and the target,
 such as `hello-aarch64-macos.tar.gz`. It adds a `SHA256SUMS` file, and tags the commit it
 built. The tag may exist already on that commit, so a workflow that runs when a
-tag is pushed can call it with `tag: ${{ github.ref_name }}`.
+tag is pushed can call it with `tag: ${{ github.ref_name }}` in place of `bump`.
 
 `package` is a shell command that can rearrange the files before they are
 archived. It runs on each runner, in the project's directory. `PACKAGE_DIR` is
@@ -83,7 +123,7 @@ are bundles on macOS:
 
 ```yaml
     with:
-      tag: ${{ inputs.tag }}
+      bump: minor
       apt-packages: libx11-dev libxcursor-dev libxrandr-dev libxext-dev
       package: |
         for plugin in "$PACKAGE_DIR"/*; do
@@ -120,7 +160,9 @@ a downloaded program.
 
 | Input | Workflow | Default | Meaning |
 |---|---|---|---|
-| `tag` | both | | The tag to release |
+| `bump` | both | | `minor` or `major`: which part of the newest tag to raise |
+| `confirm` | both | | The tag of the new major, which `bump: major` needs |
+| `tag` | both | | The exact tag to release, in place of `bump` |
 | `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A runner with no target in the list does not run, and neither do its tests. A program can be built only for the systems of the three runners |
 | `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. The first release with `zane pack` is the oldest that a library can use |
 | `apt-packages` | both | | Debian packages that the Linux job installs, for the project's tests and C code |
@@ -131,11 +173,12 @@ a downloaded program.
 
 A library that opens windows, such as
 [tessera](https://github.com/zane-lang/tessera), needs system packages and a
-display for its tests:
+display for its tests. Give both files the same inputs, or put the call in a
+third workflow that the two call, as tessera does:
 
 ```yaml
     with:
-      tag: ${{ inputs.tag }}
+      bump: minor
       apt-packages: >-
         libx11-dev libxcursor-dev libxrandr-dev libxext-dev mesa-vulkan-drivers xvfb dbus
       arm64-headers: X11
@@ -158,12 +201,15 @@ commit as the workflow.
 ## When a run fails
 
 Until the tag exists, a failed run deletes its draft release, so correct
-the cause and run the workflow again with the same tag. A failure in the last
+the cause and run the workflow again, which takes the same tag. A failure in the last
 seconds of a run can leave one of these behind:
 
 - The release's commit on the branch, without a tag. Run the workflow
   again on the branch, which now begins from that commit.
 - The tag, with a release that is still a draft. For a library, publish the draft
   by hand on the repository's releases page: the workflow creates the tag only
-  after it uploaded every archive. For a program, delete the draft and run the
-  workflow again, since the tag may be older than the draft.
+  after it uploaded every archive. For a program, delete the draft and re-run
+  the failed jobs of that run, which keep its tag and commit.
+
+With `bump`, nothing newer is released while the newest tag has no published
+release.

@@ -5,7 +5,7 @@ set -eu
 fail() { printf 'zane: %s\n' "$*" >&2; exit 1; }
 
 main() {
-    [ "$#" -le 1 ] || fail 'usage: install.sh [vMAJOR.MINOR[.PATCH]]'
+    [ "$#" -le 1 ] || fail 'usage: install.sh [vMAJOR.MINOR]'
     version=${1:-latest}
     install_dir=${ZANE_INSTALL_DIR:-"$HOME/.local/bin"}
     repo=https://github.com/zane-lang/zane
@@ -34,9 +34,9 @@ main() {
             *) fail 'GitHub did not return a release tag' ;;
         esac
     fi
-    case "$version" in *[!v0-9.]*) fail 'use a version such as v0.0 or v0.1.0' ;; esac
-    printf '%s\n' "$version" | LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$' \
-        || fail 'use a version such as v0.0 or v0.1.0'
+    case "$version" in *[!v0-9.]*) fail 'use a version such as v0.1' ;; esac
+    printf '%s\n' "$version" | LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+        || fail 'use a version such as v0.1'
 
     temp_dir=$(mktemp -d)
     staged=

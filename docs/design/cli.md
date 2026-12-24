@@ -616,9 +616,9 @@ its record alone; `zane` never queries the compiler for its version.
 that is running. It finds the release without GitHub's API, as
 `toolchain install` does, and checks the binary as the installers do. Without a
 tag it takes the latest release, and only when that is newer than the running
-binary; a tag names any release, older ones included. Versions compare as
-numbers, so `v0.2` and `v0.2.0` are the same release. A release names its
-binaries `zane-linux-x86_64`, `zane-macos-arm64` and `zane-windows-x86_64.exe`,
+binary; a tag names any release, older ones included. A tag is `vMAJOR.MINOR`,
+and versions compare as numbers, so `v0.10` is newer than `v0.9`. A release
+names its binaries `zane-linux-x86_64`, `zane-macos-arm64` and `zane-windows-x86_64.exe`,
 and the update downloads the binary for its host into a directory beside the
 binary, checks it against the release's `SHA256SUMS`, runs it with
 `--version` to check that it starts and is that release, and then renames it
