@@ -8,7 +8,15 @@ module Zane
   class Compiler
     EXECUTABLE = {% if flag?(:win32) %} "zanec.exe" {% else %} "zanec" {% end %}
 
+    # The longest command the system runs, in UTF-16 units, or nil where no
+    # build comes near the limit. Windows counts the NUL that ends a command,
+    # so its limit of 32,767 leaves one less.
+    class_property command_limit : Int32? = {% if flag?(:win32) %} 32_766 {% else %} nil {% end %}
+
     getter path : String
+
+    # Whether the compiler takes its arguments from a file, once asked.
+    @reads_file : Bool? = nil
 
     def initialize(@path : String)
     end
@@ -88,16 +96,26 @@ module Zane
     # Runs the compiler, its output going to *output* and *error*, and
     # returns its exit status.
     def run(args : Array(String), output : IO, error : IO) : Int32
-      Compiler.launch(@path, args, output: output, error: error)
+      fitted(args) { |fitting| Compiler.launch(@path, fitting, output: output, error: error) }
     end
 
-    # Starts the compiler on *args* without waiting for it, and with nothing
-    # of what it writes shown: a build in the background, which the caller
-    # stops when it is no longer wanted.
-    def start(args : Array(String)) : Process
-      Process.new(@path, args, output: Process::Redirect::Close, error: Process::Redirect::Close)
-    rescue error : IO::Error
-      raise UserError.new("cannot run #{@path}: #{error.message}")
+    # Runs the compiler on *args* in the background while the block runs, with
+    # nothing of what it writes shown, and stops it if it is still going when
+    # the block ends.
+    def run_beside(args : Array(String), & : -> T) : T forall T
+      fitted(args) do |fitting|
+        process = begin
+          Process.new(@path, fitting, output: Process::Redirect::Close, error: Process::Redirect::Close)
+        rescue error : IO::Error
+          raise UserError.new("cannot run #{@path}: #{error.message}")
+        end
+        begin
+          yield
+        ensure
+          process.terminate unless process.terminated?
+          process.wait
+        end
+      end
     end
 
     # Runs the compiler on *args*, which hold `--link-after FILE`, its output
@@ -106,6 +124,10 @@ module Zane
     # link, which the compiler reads from its standard input when it comes to
     # link. It is not called when the compiler ends before it writes *file*.
     def run_linking_after(file : Path, args : Array(String), output : IO, error : IO, & : -> Array(String)) : Int32
+      fitted(args) { |fitting| link_after(file, fitting, output, error) { yield } }
+    end
+
+    private def link_after(file : Path, args : Array(String), output : IO, error : IO, & : -> Array(String)) : Int32
       process = Process.new(@path, args, input: Process::Redirect::Pipe, output: output, error: error)
       begin
         until File.exists?(file) || process.terminated?
@@ -128,6 +150,52 @@ module Zane
       end
     rescue error : IO::Error
       raise UserError.new("cannot run #{@path}: #{error.message}")
+    end
+
+    # Yields *args*, or when the system runs no command as long as they make,
+    # the `@FILE` that gives the compiler the same arguments from a file. The
+    # file is removed after the block, so the compiler must have ended by then.
+    private def fitted(args : Array(String), & : Array(String) -> T) : T forall T
+      limit = Compiler.command_limit
+      return yield args unless limit && Process.quote_windows([@path] + args).to_utf16.size > limit
+      unless reads_file?
+        raise UserError.new("the project has so many packages that a command to the compiler is longer than Windows allows, " \
+                            "and the compiler at #{@path} is too old to read one from a file; " \
+                            "`zane toolchain update` moves the project to the newest compiler release")
+      end
+      file = arguments_file(args)
+      begin
+        yield ["@#{file}"]
+      ensure
+        File.delete?(file)
+      end
+    end
+
+    # Writes *args* to a temporary file, each ended by a NUL, and returns its
+    # path.
+    private def arguments_file(args : Array(String)) : String
+      file = File.tempfile("zane-arguments", ".txt")
+      begin
+        args.each { |arg| file << arg << '\0' }
+        file.close
+      rescue error : IO::Error
+        file.close rescue nil
+        file.delete
+        raise error
+      end
+      file.path
+    rescue error : IO::Error
+      raise UserError.new("cannot write the compiler's arguments to a temporary file: #{error.message}")
+    end
+
+    # Whether the compiler has `@FILE`, by the usage it prints when it is given
+    # no arguments.
+    private def reads_file? : Bool
+      known = @reads_file
+      return known unless known.nil?
+      usage = IO::Memory.new
+      Compiler.launch(@path, [] of String, output: usage, error: usage)
+      @reads_file = usage.to_s.includes?("@FILE")
     end
 
     # Runs the program at *path* to its end and returns its exit code, or

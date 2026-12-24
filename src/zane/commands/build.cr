@@ -347,13 +347,7 @@ module Zane::Commands
     # built. A tier-1 build still going when the program ends is stopped.
     private def launch_beside_tier1(path : Path, flags : Array(String), args : Array(String)) : Int32
       library = tier_library(path)
-      tier1 = compiler.start(["--tier-up", library.to_s] + flags)
-      begin
-        launch(path, library, args)
-      ensure
-        tier1.terminate unless tier1.terminated?
-        tier1.wait
-      end
+      compiler.run_beside(["--tier-up", library.to_s] + flags) { launch(path, library, args) }
     end
 
     # Runs the program at *path* with *args*, which loads tier 1 from

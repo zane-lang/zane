@@ -34,7 +34,7 @@ class BrokenIO < IO
   end
 end
 
-PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED)
+PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED FAKE_NO_ARGUMENTS_FILE)
 
 # Where tier 1 of a program built into *path* goes (Commands::ProjectCommand#tier_library).
 TIER = {{ flag?(:win32) ? ".dll" : flag?(:darwin) ? ".dylib" : ".so" }}
@@ -105,6 +105,15 @@ private def zane(command, args : Array(String), dir : Path)
   output, error = IO::Memory.new, IO::Memory.new
   status = command.new(args, output, error, dir, Zane::Home.toolchains).run
   {status, output.to_s, error.to_s}
+end
+
+# Runs the block as on a system that runs no command longer than *limit*.
+private def with_command_limit(limit : Int32, & : -> T) : T forall T
+  before = Zane::Compiler.command_limit
+  Zane::Compiler.command_limit = limit
+  yield
+ensure
+  Zane::Compiler.command_limit = before
 end
 
 private def logged(log : Path) : Array(String)
@@ -229,6 +238,40 @@ describe Zane::Compiler do
       path ? (ENV["PATH"] = path) : ENV.delete("PATH")
       compiler ? (ENV["ZANE_COMPILER"] = compiler) : ENV.delete("ZANE_COMPILER")
       FileUtils.rm_rf(home)
+    end
+  end
+
+  it "runs a command longer than Windows allows" do
+    with_project do |root, log|
+      args = ["--check", "--root", "--package", "demo=#{root / "bin" / "demo"}"]
+      1000.times { |i| args.push("--import", "demo:library.package#{i}=v1.0%0123456789abcdef%package#{i}") }
+      error = IO::Memory.new
+      Zane::Compiler.new(FAKE_ZANEC).run(args, error, error).should eq 0
+      error.to_s.should eq ""
+      logged(log).last.should eq args.join(" ")
+      logged(log).first.should eq "@FILE" if {{ flag?(:win32) }}
+    end
+  end
+
+  it "gives the compiler each argument of a file as it is, and removes the file" do
+    with_project do |root, log|
+      before = Dir.glob(Path[Dir.tempdir].to_posix / "zane-arguments*")
+      args = ["--check", "--package", "demo=#{root / "bin" / "demo"}", "--build-argument", "@two \"words\"\nand é", "--build-argument", ""]
+      with_command_limit(1) { Zane::Compiler.new(FAKE_ZANEC).run(args, IO::Memory.new, IO::Memory.new).should eq 0 }
+      File.read(log).should eq "@FILE\n#{args.join(" ")}\n"
+      (Dir.glob(Path[Dir.tempdir].to_posix / "zane-arguments*") - before).should be_empty
+    end
+  end
+
+  it "refuses a command that is too long for a compiler that reads none from a file" do
+    with_project do |root, log|
+      ENV["FAKE_NO_ARGUMENTS_FILE"] = "1"
+      with_command_limit(1) do
+        expect_raises(Zane::UserError, "is too old to read one from a file; `zane toolchain update` moves the project") do
+          zane(Zane::Commands::Check, [] of String, root)
+        end
+      end
+      logged(log).should be_empty
     end
   end
 
@@ -571,6 +614,20 @@ describe Zane::Commands do
         "--tier-up #{library} #{flags}",
       ]
       File.read(root / "tier").should eq library.to_s
+    end
+  end
+
+  it "builds both tiers from commands in files when they are too long" do
+    with_project do |root, log|
+      # The program waits for tier 1, so both have logged when it ends.
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      status, output, _ = with_command_limit(1) { zane(Zane::Commands::Run, ["--", "@missing"], root) }
+      status.should eq 0
+      output.should contain "@missing"
+      run = root / "out" / "run"
+      ["--build #{run / "demo#{EXE}"} --tiered --root ", "--tier-up #{run / "demo.tier1#{TIER}"} --root "].each do |command|
+        logged(log).each_cons_pair.any? { |marker, line| marker == "@FILE" && line.starts_with?(command) }.should be_true
+      end
     end
   end
 
