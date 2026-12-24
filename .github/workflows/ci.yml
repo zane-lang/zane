@@ -32,7 +32,10 @@ jobs:
           enable-cache: true
       - run: devbox run -- bash test/install.sh
       - run: devbox run -- bash test/release-tag.sh
-      - run: devbox run -- shellcheck install.sh test/install.sh .github/scripts/release-tag.sh test/release-tag.sh
+      - run: devbox run -- bash test/project-release.sh
+      - run: >-
+          devbox run -- shellcheck install.sh test/install.sh .github/scripts/release-tag.sh test/release-tag.sh
+          .github/scripts/install-zane.sh .github/scripts/project-release.sh test/project-release.sh
 
   # The Alpine image uses the Crystal version Devbox pins, so a release is built
   # with the same Crystal version that Devbox gives development.
@@ -89,6 +92,8 @@ jobs:
         with:
           enable-cache: true
       - run: devbox run -- bash test/install.sh
+      # The bash 3.2 of macOS runs the steps of the workflows for projects.
+      - run: /bin/bash test/project-release.sh
       - run: devbox run -- just test
       - run: devbox run -- just release
       - name: Check the architecture

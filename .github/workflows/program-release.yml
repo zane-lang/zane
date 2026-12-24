@@ -1,0 +1,160 @@
+# Releases the programs and plugins of a Zane project. Other repositories call
+# this workflow; docs/project-releases.md shows how. Each runner tests the
+# project and builds it for its own system, and the last job publishes one
+# archive for each.
+name: Program release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag to release, which has to fit the project's version-pattern
+        type: string
+        required: true
+      zane-version:
+        description: The release of `zane` that builds the project, such as v0.28, or `latest`
+        type: string
+        default: latest
+      targets:
+        description: The targets to release for, separated by spaces
+        type: string
+        default: x86_64-linux-gnu aarch64-macos x86_64-windows-gnu
+      apt-packages:
+        description: Debian packages that the project's tests and C code need on Linux, separated by spaces
+        type: string
+        default: ''
+      test-linux:
+        description: The shell command that tests the project on Linux; an empty one runs no test
+        type: string
+        default: default
+      test-macos:
+        description: The same on macOS
+        type: string
+        default: default
+      test-windows:
+        description: The same on Windows, where bash runs it too
+        type: string
+        default: default
+      package:
+        description: A shell command that rearranges the files in PACKAGE_DIR before they are archived, on each runner
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Two releases of one repository at once could both take the same tag.
+concurrency:
+  group: zane-program-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  KIND: program
+  TAG: ${{ inputs.tag }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      zane-version: ${{ steps.plan.outputs.zane-version }}
+      targets: ${{ steps.plan.outputs.targets }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch this workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .zane-release
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .zane-release "$RUNNER_TEMP/zane-release"
+      - name: Check the tag and choose the runners
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGETS: ${{ inputs.targets }}
+          ZANE_VERSION: ${{ inputs.zane-version }}
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" plan
+
+  build:
+    needs: plan
+    name: build (${{ matrix.targets }})
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGETS: ${{ matrix.targets }}
+    steps:
+      # Git on a Windows runner checks text out with `\r\n` line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch this workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .zane-release
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .zane-release "$RUNNER_TEMP/zane-release"
+      - name: Install zane and the pinned compiler
+        env:
+          ZANE_VERSION: ${{ needs.plan.outputs.zane-version }}
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/install-zane.sh"
+      - name: Install Debian packages
+        env:
+          APT_PACKAGES: ${{ inputs.apt-packages }}
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" packages
+      - name: Test
+        env:
+          TEST_LINUX: ${{ inputs.test-linux }}
+          TEST_MACOS: ${{ inputs.test-macos }}
+          TEST_WINDOWS: ${{ inputs.test-windows }}
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" test
+      - name: Build the programs and plugins
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zane-release-${{ matrix.runner }}
+          path: out/release/upload/
+          if-no-files-found: error
+
+  # Runs only after every runner succeeded, and it alone can write.
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch this workflow's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .zane-release
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .zane-release "$RUNNER_TEMP/zane-release"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zane-release-*
+          path: dist
+          merge-multiple: true
+      - name: Tag the commit and publish the archives
+        run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" publish-programs

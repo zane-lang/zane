@@ -165,6 +165,10 @@ library's current code, and your CI can check it before each release.
 `zane new` replaces the path, the version and the locked commit with those of
 the release it takes the template from.
 
+To release your library with prebuilt objects, or your program for each system,
+call one of the GitHub Actions workflows that
+[`docs/project-releases.md`](docs/project-releases.md) describes.
+
 ## Everyday commands
 
 | Command | Effect |
