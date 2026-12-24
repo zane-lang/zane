@@ -818,6 +818,14 @@ which only `zane` reads off the directories, so the contract is:
   package stamped `TO`, for remapping
   ([`dependencies.md` §15.6](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#156-mechanism-reuses-pull-time-rewriting)).
 
+- **`@FILE`**, alone on the command line, takes every argument of the command from
+  `FILE`, each ended by a NUL byte. Windows runs no command longer than 32,767
+  characters, and a build whose packages may import many others has more
+  `--import` flags than that. There `zane` writes such a command to a temporary
+  file, and runs every shorter one as it is. A project that needs the file and is
+  pinned to a compiler released before `@FILE`, whose usage does not name it, is
+  refused, with the advice to run `zane toolchain update`.
+
 `zane` passes these flags to every compiler alike. While the language is at
 major `0`, it drives only the compiler releases that take them, and a project
 pinned to an earlier one moves its pin to a release `zane` drives by naming
