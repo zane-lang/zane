@@ -79,6 +79,7 @@ try {
     Expect-Failure 'v0.0; unexpected'
     Expect-Failure "v0.0`n"
     Expect-Failure v00.0
+    Expect-Failure v0.0.0
     $env:PROCESSOR_ARCHITECTURE = 'ARM64'
     Expect-Failure v0.0
     Write-Host 'Windows installer integration tests passed'

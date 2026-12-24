@@ -70,9 +70,17 @@ check_tag() {
 }
 
 # Check what can be checked before any runner builds, and write the outputs
-# `zane-version`, `targets` and `matrix`.
+# `tag`, `latest`, `zane-version`, `targets` and `matrix`.
 plan() {
-    local pattern shape known target runner url chosen='' runners='' matrix
+    local pattern shape known target runner url chosen='' runners='' matrix next latest='' reuse=true
+    if [[ -n "${BUMP:-}" ]]; then
+        [[ -z "$TAG" ]] || fail 'Give either bump or tag, not both.'
+        # The tag of a library names a commit that the failed run made.
+        if [[ "$KIND" == library ]]; then reuse=false; fi
+        next=$(REUSE_TAG=$reuse "$BASH" "$(dirname "$0")/next-version.sh")
+        TAG=$(sed -n 's/^version=//p' <<< "$next")
+        latest=$(sed -n 's/^latest=//p' <<< "$next")
+    fi
     # The tag becomes part of URLs and arguments, so it holds only what `zane`
     # takes in one.
     if [[ ! "$TAG" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then fail 'The tag is not a version such as v0.1 or v1.2.3.'; fi
@@ -115,7 +123,7 @@ plan() {
         ZANE_VERSION=${url##*/}
     fi
     [[ "$ZANE_VERSION" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || fail 'zane-version is not a version of zane, such as v0.27.'
-    { echo "zane-version=$ZANE_VERSION"; echo "targets=${chosen# }"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
+    { echo "tag=$TAG"; echo "latest=$latest"; echo "zane-version=$ZANE_VERSION"; echo "targets=${chosen# }"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
 }
 
 # Install the Debian packages APT_PACKAGES names, on Linux.
@@ -182,6 +190,12 @@ draft() {
     gh release upload "$TAG" dist/*
 }
 
+# LATEST is empty for a tag that the caller chose, and GitHub then decides which
+# release is the latest.
+publish_draft() {
+    gh release edit "$TAG" --draft=false ${LATEST:+"--latest=$LATEST"}
+}
+
 create_ref() {
     gh api --method POST "repos/$GH_REPO/git/refs" --silent -f ref="refs/tags/$TAG" -f sha="$1"
 }
@@ -218,7 +232,7 @@ publish_library() {
     fi
     create_ref "$commit"
     trap - EXIT
-    gh release edit "$TAG" --draft=false
+    publish_draft
 }
 
 # Build the packages of bin/ for this runner, let PACKAGE rearrange them, and
@@ -267,7 +281,7 @@ publish_programs() {
     [[ -n "$commit" ]] || create_ref "$GITHUB_SHA"
     [[ "${commit:-$GITHUB_SHA}" == "$GITHUB_SHA" ]] || fail "The tag $TAG moved to another commit than the one that was built."
     trap - EXIT
-    gh release edit "$TAG" --draft=false
+    publish_draft
 }
 
 case "${1:-}" in

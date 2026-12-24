@@ -80,6 +80,11 @@ export ZANE_TEST_API_FAILURE='' ZANE_TEST_CREATE_FAILURE=yes
 expect_failure create
 test "$(wc -l < "$ZANE_TEST_CREATIONS" | tr -d ' ')" = 1
 export ZANE_TEST_CREATE_FAILURE=
+for invalid in 'v01.0' 'v0.1.0' '../v0.1' 'v0.1;echo bad'; do
+    VERSION=$invalid
+    expect_failure create
+done
+VERSION=v0.2
 git remote set-url origin "$scratch/missing"
 expect_failure create
 test "$(wc -l < "$ZANE_TEST_CREATIONS" | tr -d ' ')" = 1

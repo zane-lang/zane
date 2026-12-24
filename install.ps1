@@ -25,8 +25,8 @@ if ($Version -eq 'latest') {
     if (-not $url.StartsWith("$repo/releases/tag/")) { throw 'GitHub did not return a release tag.' }
     $Version = $url.Substring($url.LastIndexOf('/') + 1)
 }
-if ($Version -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?\z') {
-    throw 'Use a version such as v0.0 or v0.1.0.'
+if ($Version -cnotmatch '\Av(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+    throw 'Use a version such as v0.1.'
 }
 
 $asset = 'zane-windows-x86_64.exe'

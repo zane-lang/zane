@@ -3,6 +3,10 @@
 set -euo pipefail
 mode=${1:-check}
 case "$mode" in check|create) ;; *) echo 'usage: release-tag.sh [check|create]' >&2; exit 1 ;; esac
+if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo '::error::Version must be vMAJOR.MINOR, without leading zeroes.' >&2
+    exit 1
+fi
 
 # Listing releases distinguishes an absent release from an API/authentication
 # failure. Publish repeats this with write access, and write access also exposes drafts.

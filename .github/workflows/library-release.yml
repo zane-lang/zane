@@ -7,10 +7,18 @@ name: Library release
 on:
   workflow_call:
     inputs:
-      tag:
-        description: The tag to release, which has to fit the project's version-pattern
+      bump:
+        description: Which part of the newest tag, vMAJOR.MINOR, to raise, `minor` or `major`
         type: string
-        required: true
+        default: ''
+      confirm:
+        description: The tag of the new major, typed by the person who releases it; only `major` needs it
+        type: string
+        default: ''
+      tag:
+        description: The exact tag to release, in place of `bump`; it has to fit the project's version-pattern
+        type: string
+        default: ''
       zane-version:
         description: The release of `zane` that builds the project, such as v0.28, or `latest`
         type: string
@@ -59,13 +67,14 @@ defaults:
 
 env:
   KIND: library
-  TAG: ${{ inputs.tag }}
   GH_REPO: ${{ github.repository }}
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      latest: ${{ steps.plan.outputs.latest }}
       zane-version: ${{ steps.plan.outputs.zane-version }}
       targets: ${{ steps.plan.outputs.targets }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -82,9 +91,13 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - run: mv .zane-release "$RUNNER_TEMP/zane-release"
-      - name: Check the tag and choose the runners
+      - name: Choose the tag and the runners
         id: plan
         env:
+          TAG: ${{ inputs.tag }}
+          BUMP: ${{ inputs.bump }}
+          CONFIRM: ${{ inputs.confirm }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ inputs.targets }}
           ZANE_VERSION: ${{ inputs.zane-version }}
@@ -98,6 +111,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     env:
+      TAG: ${{ needs.plan.outputs.tag }}
       TARGETS: ${{ matrix.targets }}
     steps:
       # Git on a Windows runner checks text out with `\r\n` line endings.
@@ -146,6 +160,8 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      LATEST: ${{ needs.plan.outputs.latest }}
     steps:
       - name: Fetch this workflow's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

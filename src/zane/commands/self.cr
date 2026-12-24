@@ -8,7 +8,7 @@ require "../std"
 module Zane::Commands
   # `zane self update [tag]` and `zane self install-std` (§4.2).
   class SelfCommand
-    USAGE = "usage: zane self update [vMAJOR.MINOR[.PATCH]] | install-std"
+    USAGE = "usage: zane self update [vMAJOR.MINOR] | install-std"
 
     # *std_url* is where `std` is and *packages* the package cache; tests
     # change both.

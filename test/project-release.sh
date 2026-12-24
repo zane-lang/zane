@@ -19,7 +19,7 @@ if [[ "$1" == release ]]; then
     case "$2" in
         create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]]; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
         upload) [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
-        edit) [[ "$*" == "release edit $TAG --draft=false" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
+        edit) [[ "$*" == "release edit $TAG --draft=false${LATEST:+ --latest=$LATEST}" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
         delete) mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG" "$RELEASES-deleted/" ;;
         *) exit 9 ;;
     esac
@@ -42,6 +42,10 @@ case "$url" in
     'releases?per_page=100') ls "$RELEASES" | jq -Rn '[inputs | {tag_name: .}]' ;;
     git/matching-refs/tags/*) { g for-each-ref --format='%(refname)' | grep "^refs/tags/${url##*/}" || true; } | jq -Rn '[inputs | {ref: .}]' ;;
     commits/tags/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{commit}")" '{sha: $sha}' ;;
+    compare/*)
+        range=${url#compare/}
+        if g merge-base --is-ancestor "${range#*...}" "${range%...*}"; then status=identical; else status=ahead; fi
+        jq -n --arg status "$status" '{status: $status}' ;;
     git/commits/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{tree}")" '{tree: {sha: $sha}}' ;;
     git/trees)
         blob=$(jq -j '.tree[0].content' <<< "$body" | g hash-object -w --stdin)
@@ -159,6 +163,25 @@ GITHUB_SHA=$(printf '0%.0s' {1..40}) KIND=program TARGETS=x86_64-linux-gnu refus
 mkdir "$RELEASES/v1.2"
 KIND=program refuses 'The release v1.2 already exists' plan
 
+# A bump works the tag out, and the tag then passes the same checks.
+export DEFAULT_BRANCH=main
+start
+TAG='' BUMP=minor passes plan
+grep -Fxq 'tag=v0.1' "$GITHUB_OUTPUT"
+grep -Fxq 'latest=true' "$GITHUB_OUTPUT"
+TAG='' BUMP=major CONFIRM=v1.0 passes plan
+grep -Fxq 'tag=v1.0' "$GITHUB_OUTPUT"
+TAG='' BUMP=major CONFIRM=v2.0 refuses 'The next major release is v1.0.' plan
+BUMP=minor refuses 'Give either bump or tag, not both.' plan
+TAG='' refuses 'The tag is not a version' plan
+echo 'version-pattern v*.+.++' > zane.coda
+TAG='' BUMP=minor refuses "The tag v0.1 does not fit the project's version-pattern, v*.+.++." plan
+git checkout --quiet zane.coda
+git -C "$ORIGIN" tag v0.1
+TAG='' BUMP=minor refuses 'no commit since v0.1' plan
+KIND=program TARGETS=x86_64-linux-gnu TAG='' BUMP=minor passes plan
+test "$(grep '^tag=' "$GITHUB_OUTPUT" | tail -n 1)" = tag=v0.1
+
 # The Debian packages, which only Linux installs.
 start
 APT_PACKAGES=$'libx11-dev  xvfb\ndbus\n' passes packages
@@ -207,6 +230,10 @@ while read -r target url digest; do
 done < <(sed '1,2d;$d' "$scratch/artifacts")
 test "$count" = 5
 test "$(cat "$RELEASES/v1.2/state")" = public
+
+library
+LATEST=false passes publish-library
+grep -Fxq 'release edit v1.2 --draft=false --latest=false' "$LOG"
 
 # A branch that is protected, or has moved, stops the release, unless the
 # release leaves the branch alone.
