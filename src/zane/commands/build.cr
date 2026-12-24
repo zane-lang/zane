@@ -3,6 +3,7 @@ require "json"
 require "option_parser"
 require "../c_archives"
 require "../compiler"
+require "../kept_build"
 require "../warnings"
 require "../errors"
 require "../graph"
@@ -286,29 +287,61 @@ module Zane::Commands
     # beside it into a library tier 0 loads once it is there. A tier-1 build
     # still going when the program ends is stopped.
     private def build_and_run(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
+      started = Time.utc
+      kept = Compiler.fast_run? ? KeptBuild.path(path) : nil
+      kept.try { |f| File.delete?(f) }
       flags = narrow(flags)
       status = check_unlisted(what, flags)
       return status unless status == 0
       Dir.mkdir_p(path.parent)
       compiler = self.compiler
       flags = with_archives(flags)
-      fast = Compiler.fast_run? && g.compiled_for_build?(Target::HOST, compiler, Reached.packages(flags))
+      fast = Compiler.fast_run?
       links = fast ? [] of String : with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
       begin
         summary = "Compiled #{what}; its optimized build goes on in the background"
         status = Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
-          args = ["--build", path.to_s, "--tiered"] + flags
-          fast ? build_choosing_objects(args, flags, path, g, output, error) : compiler.run(args + links, output, error)
+          build = ["--build", path.to_s, "--tiered"] + flags
+          fast ? build_choosing_objects(build, flags, path, g, output, error, started) : compiler.run(build + links, output, error)
         end.tap { |status| finished(status) }
         return status unless status == 0
-        Compiler.launch(path.to_s, args, env: {"ZANE_TIER_UP" => library.to_s},
-          input: Process::Redirect::Inherit, output: @output, error: @error)
+        launch(path, library, args)
       ensure
         tier1.terminate unless tier1.terminated?
         tier1.wait
       end
+    end
+
+    # Runs the program at *path* with *args*, which loads tier 1 from
+    # *library* once it is there.
+    private def launch(path : Path, library : Path, args : Array(String)) : Int32
+      Compiler.launch(path.to_s, args, env: {"ZANE_TIER_UP" => library.to_s},
+        input: Process::Redirect::Inherit, output: @output, error: @error)
+    end
+
+    # Experimental (compiler docs/experiments/fast-run): runs the program that
+    # an earlier `zane run` left at *path* with *args*, or returns nil when
+    # something it was built from has changed. Its tier 1 is the earlier
+    # run's, and is built in the background when that run ended before it
+    # was done.
+    private def run_unchanged(path : Path, args : Array(String)) : Int32?
+      return unless Compiler.fast_run?
+      return unless kept = KeptBuild.unchanged(path, kept_key)
+      library = library_beside(path)
+      return launch(path, library, args) if File.exists?(library)
+      tier1 = compiler.start(["--tier-up", tier_library(path).to_s] + kept.flags)
+      begin
+        launch(path, library, args)
+      ensure
+        tier1.terminate unless tier1.terminated?
+        tier1.wait
+      end
+    end
+
+    private def kept_key : String
+      KeptBuild.key(compiler.path, build_argument_flags)
     end
 
     # Experimental (compiler docs/experiments/fast-run): runs the tier-0
@@ -316,16 +349,24 @@ module Zane::Commands
     # program writes back into once it has checked the program, and picks the
     # dependencies' objects from them while the build goes on, so the program
     # is parsed and checked once.
-    private def build_choosing_objects(args : Array(String), flags : Array(String), path : Path, g : Graph, output : IO, error : IO) : Int32
+    private def build_choosing_objects(args : Array(String), flags : Array(String), path : Path, g : Graph, output : IO, error : IO, started : Time) : Int32
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
-      compiler.run_linking_after(file, args + ["--link-after", file.to_s], output, error) do
-        g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: file, arguments: @build_arguments)
+      inputs = Path["#{file}.inputs"]
+      status = compiler.run_linking_after(file, args + ["--link-after", file.to_s, "--inputs", inputs.to_s], output, error) do
+        packages = Reached.packages(flags)
+        places = file if g.compiled_for_build?(Target::HOST, compiler, packages)
+        g.link_flags(Target::HOST, compiler, packages, hashes: false, write_backs: places, arguments: @build_arguments)
           .each_slice(2).map(&.[1]).to_a
       end
+      if status == 0 && File.exists?(inputs)
+        KeptBuild.keep(path, kept_key, flags, File.read_lines(inputs), workspace.root, started)
+      end
+      status
     ensure
       File.delete?(file) if file
+      File.delete?(inputs) if inputs
     end
 
     # Yields the file of the places the program *flags* builds for *target*
@@ -358,10 +399,14 @@ module Zane::Commands
     # first, so the program never loads a library of another build, or
     # one a stopped build left half made.
     private def tier_library(path : Path) : Path
-      library = path.parent / "#{path.basename(".exe")}.tier1#{Target.library_extension(Target::HOST)}"
+      library = library_beside(path)
       [library, Path["#{library}.partial"]].each { |f| File.delete?(f) }
       FileUtils.rm_rf(Path["#{library}.work"])
       library
+    end
+
+    private def library_beside(path : Path) : Path
+      path.parent / "#{path.basename(".exe")}.tier1#{Target.library_extension(Target::HOST)}"
     end
 
     # The program's file in `out/<dir>/`, named *name*, with `.exe` when
@@ -544,6 +589,11 @@ module Zane::Commands
     end
 
     def run : Int32
+      # Only a program that `zane run` built, so no plugin, has a record.
+      if (named = programs(@program)).size == 1
+        status = run_unchanged(output_in("run", named.first.name, nil), @program_args)
+        return status if status
+      end
       chosen = runnable
       if chosen.size > 1
         raise UserError.new("the project has #{chosen.size} programs, #{chosen.map(&.name).join(", ")}; name the one to run")
