@@ -292,13 +292,15 @@ module Zane::Commands
       Dir.mkdir_p(path.parent)
       compiler = self.compiler
       flags = with_archives(flags)
-      links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
+      fast = Compiler.fast_run? && g.compiled_for_build?(Target::HOST, compiler, Reached.packages(flags))
+      links = fast ? [] of String : with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
       begin
         summary = "Compiled #{what}; its optimized build goes on in the background"
         status = Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
-          compiler.run(["--build", path.to_s, "--tiered"] + flags + links, output, error)
+          args = ["--build", path.to_s, "--tiered"] + flags
+          fast ? build_choosing_objects(args, flags, path, g, output, error) : compiler.run(args + links, output, error)
         end.tap { |status| finished(status) }
         return status unless status == 0
         Compiler.launch(path.to_s, args, env: {"ZANE_TIER_UP" => library.to_s},
@@ -307,6 +309,23 @@ module Zane::Commands
         tier1.terminate unless tier1.terminated?
         tier1.wait
       end
+    end
+
+    # Experimental (compiler docs/experiments/fast-run): runs the tier-0
+    # build *args* of *flags* into *path*, which writes the places the
+    # program writes back into once it has checked the program, and picks the
+    # dependencies' objects from them while the build goes on, so the program
+    # is parsed and checked once.
+    private def build_choosing_objects(args : Array(String), flags : Array(String), path : Path, g : Graph, output : IO, error : IO) : Int32
+      dir = workspace.out_dir / "write-backs"
+      Dir.mkdir_p(dir)
+      file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
+      compiler.run_linking_after(file, args + ["--link-after", file.to_s], output, error) do
+        g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: file, arguments: @build_arguments)
+          .each_slice(2).map(&.[1]).to_a
+      end
+    ensure
+      File.delete?(file) if file
     end
 
     # Yields the file of the places the program *flags* builds for *target*

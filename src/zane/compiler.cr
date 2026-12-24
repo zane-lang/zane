@@ -100,6 +100,42 @@ module Zane
       raise UserError.new("cannot run #{@path}: #{error.message}")
     end
 
+    # Experimental (compiler docs/experiments/fast-run): whether builds take
+    # the faster paths tried there.
+    def self.fast_run? : Bool
+      ENV["ZANE_FAST_RUN"]? == "1"
+    end
+
+    # Runs the compiler on *args*, which hold `--link-after FILE`, its output
+    # going to *output* and *error*, and returns its exit status. The block is
+    # called once the compiler has written *file*, and gives the objects to
+    # link, which the compiler reads from its standard input when it comes to
+    # link. It is not called when the compiler ends before it writes *file*.
+    def run_linking_after(file : Path, args : Array(String), output : IO, error : IO, & : -> Array(String)) : Int32
+      process = Process.new(@path, args, input: Process::Redirect::Pipe, output: output, error: error)
+      begin
+        until File.exists?(file) || process.terminated?
+          sleep 1.millisecond
+        end
+        if File.exists?(file)
+          objects = yield
+          begin
+            objects.each { |o| process.input.puts o }
+          rescue IO::Error
+            # The compiler has ended, and its status reports why.
+          end
+        end
+        process.input.close
+        Compiler.exit_code(process.wait)
+      rescue raised
+        process.terminate unless process.terminated?
+        process.wait
+        raise raised
+      end
+    rescue error : IO::Error
+      raise UserError.new("cannot run #{@path}: #{error.message}")
+    end
+
     # Runs the program at *path* to its end and returns its exit code, or
     # raises a UserError when it cannot be started at all.
     def self.launch(path : String, args : Array(String), **options) : Int32
