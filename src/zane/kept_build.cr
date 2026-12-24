@@ -1,6 +1,6 @@
-require "digest/sha256"
 require "json"
 require "./project"
+require "./sha256"
 
 module Zane
   # The record beside a program that `run` or `test` built, of the files it was
@@ -53,7 +53,7 @@ module Zane
     # The key of a build by *compiler* with *arguments*, the build's own.
     def self.key(compiler : String, arguments : Array(String)) : String
       switches = ENV.to_h.select { |name, _| name.starts_with?("ZANE_") || name == "ZIG" }.to_a.sort!
-      Digest::SHA256.hexdigest({compiler, arguments, switches, VERSION}.to_json)
+      SHA256.hexdigest({compiler, arguments, switches, VERSION}.to_json)
     end
 
     def self.path(program : Path) : Path
@@ -108,10 +108,11 @@ module Zane
       Stamp.new(info.size, time.to_unix, time.nanosecond)
     end
 
-    # The names in the directory *path*, but the hidden ones, such as an
-    # editor's swap file.
+    # The names in the directory *path*, but hidden names, such as an
+    # editor's swap file. The compiler reads a hidden `.zn` file, so its name
+    # is included.
     def self.entries(path : String) : String?
-      Digest::SHA256.hexdigest(Dir.children(path).reject(&.starts_with?('.')).sort!.join('\0'))
+      SHA256.hexdigest(Dir.children(path).reject { |e| e.starts_with?('.') && !e.ends_with?(".zn") }.sort!.join('\0'))
     rescue File::Error
       nil
     end

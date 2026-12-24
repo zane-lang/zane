@@ -345,10 +345,10 @@ module Zane::Commands
     end
 
     # Runs the program that an earlier `run` or `test` left at *path* with
-    # *args*, or returns nil when something it was built from has changed
+    # *args*, or returns nil when a file it was built from has changed
     # (`KeptBuild`). Its tier 1 is the earlier command's, and is built in the
-    # background when that command ended before it was done. What the build
-    # warned of is shown again.
+    # background when that command ended before it was done. It shows the
+    # build's warnings again.
     private def run_unchanged(path : Path, args : Array(String)) : Int32?
       return unless kept = KeptBuild.unchanged(path, kept_key)
       diagnostics << kept.warnings
@@ -622,8 +622,8 @@ module Zane::Commands
     end
 
     def run : Int32
-      # A plugin is never run, so it has no record, and the compiler need not be
-      # asked whether the one package is a plugin before the record is read.
+      # `zane` never runs a plugin, so only a program has a record, and `zane`
+      # reads it before asking the compiler whether the package is a plugin.
       if (named = programs(@program)).size == 1
         status = run_unchanged(output_in("run", named.first.name, nil), @program_args)
         return status if status

@@ -700,10 +700,10 @@ which only `zane` reads off the directories, so the contract is:
   program writes back into to `FILE`, as `--write-backs` does. `zane` picks,
   and when needed compiles, the dependencies' objects from the two files while
   the build goes on, and writes the objects' paths to the compiler's standard
-  input, a line each. **`--inputs FILE`** lists the paths that decide what the
-  build makes, for the record beside the program (§2.4); the compiler writes no
-  such file when something else decides it, and the program is then built on
-  each run. `run` and `test` refuse a compiler released before these flags,
+  input, a line each. **`--inputs FILE`** lists the files the program was made
+  from, for the record beside the program (§2.4). The compiler writes no such file
+  when a `comptime` evaluation called C or read the clock, or a C source tests for
+  a file it names by a macro, and `run` then builds the program each time. `run` and `test` refuse a compiler released before these flags,
   with the advice to run `zane toolchain update`.
 - A stamped dependency arrives as objects of its own, so the compiler emits
   nothing it declares. **`--link FILE`** adds one of them to the link of

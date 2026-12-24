@@ -1,7 +1,7 @@
-require "digest/sha256"
 require "json"
 require "./compiler"
 require "./home"
+require "./sha256"
 
 module Zane
   # What the compiler answered an earlier command about a package's own files,
@@ -34,14 +34,14 @@ module Zane
     end
 
     private def path(kind : String, package : String, target : String) : Path
-      @dir / Digest::SHA256.hexdigest({kind, package, target}.to_json)
+      @dir / SHA256.hexdigest({kind, package, target}.to_json)
     end
 
     # The compiler and the text an answer was given for.
     private def asked(compiler : Compiler, text : String) : String
       info = File.info(compiler.path)
       time = info.modification_time
-      Digest::SHA256.hexdigest({compiler.path, info.size, time.to_unix, time.nanosecond, text}.to_json)
+      SHA256.hexdigest({compiler.path, info.size, time.to_unix, time.nanosecond, text}.to_json)
     end
   end
 end

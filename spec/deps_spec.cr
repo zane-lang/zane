@@ -829,7 +829,8 @@ describe Zane::Commands::Add do
       local = registry.dir / "math"
       zane(["dev", "math", local.to_s], project)[0].should eq 0
       builds = -> do
-        sleep 20.milliseconds
+        backdate(project)
+        backdate(local)
         File.delete?(log)
         zane(["run"], project)[0].should eq 0
         File.exists?(log) && File.read_lines(log).any?(&.starts_with?("--build "))
@@ -1974,7 +1975,8 @@ describe Zane::CArchives do
       zane(["cache", "clean", "--stale"], project)[0].should eq 0
       File.exists?(partial).should be_false
       File.exists?(c_archive_path("for all")).should be_true
-      zane(["cache", "clean"], project)[0].should eq 0
+      Zane::Answers.new.keep("root-kind", "p", "t", Zane::Compiler.new(FAKE_ZANEC), "text", "x" * 5_000_000)
+      zane(["cache", "clean"], project)[1].should match /: 4\.\d+MiB freed/
       Dir.exists?(Zane::Home.archives).should be_false
       Dir.exists?(Zane::Home.answers).should be_false
     end

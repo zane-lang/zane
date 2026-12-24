@@ -54,7 +54,7 @@ module Zane::Commands
     end
 
     private def clean : Nil
-      freed = size(@dir) + size(@archives)
+      freed = size(@dir) + size(@archives) + size(@answers)
       FileUtils.rm_rf(@dir)
       FileUtils.rm_rf(@archives)
       FileUtils.rm_rf(@answers)

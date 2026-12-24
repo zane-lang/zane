@@ -605,9 +605,8 @@ describe Zane::Commands do
     with_project(files) do |root, log|
       ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
       ENV["FAKE_WARNING"] = "Warning: look here"
-      # Longer than the coarsest file times, so a build may be kept.
       builds = ->(args : Array(String)) do
-        sleep 20.milliseconds
+        backdate(root)
         File.delete?(log)
         zane(Zane::Commands::Run, args, root)[2].should eq "Warning: look here\n"
         logged(log).any?(&.starts_with?("--build "))
@@ -621,6 +620,10 @@ describe Zane::Commands do
       builds.call([] of String).should be_true
       File.write(root / "lib" / "math" / "more.zn", "package math;\n")
       builds.call([] of String).should be_true
+      File.write(root / "lib" / "math" / ".more.zn", "package math;\n")
+      builds.call([] of String).should be_true
+      File.write(root / "lib" / "math" / ".more.zn.swp", "")
+      builds.call([] of String).should be_false
       Dir.mkdir(root / "lib" / "more")
       File.write(root / "lib" / "more" / "more.zn", "package more;\n")
       builds.call([] of String).should be_true
@@ -651,7 +654,7 @@ describe Zane::Commands do
 
   it "builds tier 1 of an unchanged program that ended before it was done" do
     with_project do |root, log|
-      sleep 20.milliseconds
+      backdate(root)
       ENV["FAKE_TIER_HANG"] = "1"
       zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
       ENV.delete("FAKE_TIER_HANG")
@@ -666,7 +669,7 @@ describe Zane::Commands do
   it "starts an unchanged test package again without the compiler" do
     with_project({"bin/demo/main.zn" => "package demo;\n", "test/math/main.zn" => "package test;\n"}) do |root, log|
       ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
-      sleep 20.milliseconds
+      backdate(root)
       zane(Zane::Commands::Test, [] of String, root)[0].should eq 0
       File.delete(log)
       zane(Zane::Commands::Test, [] of String, root)[0].should eq 0
@@ -676,7 +679,7 @@ describe Zane::Commands do
 
   it "runs no program after a failed build of one that ran before" do
     with_project do |root, log|
-      sleep 20.milliseconds
+      backdate(root)
       zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
       File.write(root / "bin" / "demo" / "main.zn", "package demo;\n\n")
       ENV["FAKE_ZANEC_STATUS"] = "1"
