@@ -91,6 +91,69 @@ module Zane
       output.to_s.strip
     end
 
+    # Whether *dir* is the top directory of a git working tree.
+    def self.root?(dir : Path) : Bool
+      output = IO::Memory.new
+      run(["-C", dir.to_s, "rev-parse", "--show-cdup"], output, Process::Redirect::Close).success? && output.to_s.strip.empty?
+    end
+
+    # What `git status` lists in the working tree at *dir*: each file changed
+    # since the last commit, and each file git neither tracks nor ignores.
+    # Empty when the tree is what the commit holds.
+    def self.changes(dir : Path) : Array(String)
+      ask(dir, ["status", "--porcelain", "--untracked-files=normal"], "read the state of #{dir}").lines.map(&.chomp)
+    end
+
+    # Whether the repository at *dir* has the tag *name*.
+    def self.tag?(dir : Path, name : String) : Bool
+      run(["-C", dir.to_s, "rev-parse", "--quiet", "--verify", "refs/tags/#{name}"], Process::Redirect::Close, Process::Redirect::Close).success?
+    end
+
+    # The address of the remote `origin` of the repository at *dir*, or nil
+    # when it has none.
+    def self.origin(dir : Path) : String?
+      output = IO::Memory.new
+      return nil unless run(["-C", dir.to_s, "remote", "get-url", "origin"], output, Process::Redirect::Close).success?
+      output.to_s.strip.presence
+    end
+
+    # Checks *commit* of the repository at *from* out into *dir*, which must
+    # not exist, as `checkout` does with a fetched one.
+    def self.copy(from : Path, commit : String, dir : Path) : Nil
+      error = IO::Memory.new
+      eol = ["-c", "core.autocrlf=false", "-c", "core.eol=lf"]
+      cloned = run(["clone", "--quiet", "--no-checkout", from.to_s, dir.to_s], Process::Redirect::Close, error).success? &&
+               run(["-C", dir.to_s] + eol + ["checkout", "--quiet", "--detach", commit], Process::Redirect::Close, error).success?
+      raise UserError.new("cannot check out #{commit} of #{from}:\n#{error.to_s.strip}") unless cloned
+    end
+
+    # Commits the file *path* of the repository at *dir*, and nothing else.
+    def self.commit(dir : Path, path : String, message : String) : Nil
+      ask(dir, ["add", "--", path], "add #{path}")
+      ask(dir, ["commit", "--quiet", "--message", message, "--", path], "commit #{path}")
+    end
+
+    # Takes what `git add` recorded of the file *path* back.
+    def self.unstage(dir : Path, path : String) : Nil
+      run(["-C", dir.to_s, "reset", "--quiet", "--", path], Process::Redirect::Close, Process::Redirect::Close)
+    end
+
+    # Tags the commit checked out in *dir*, with an annotated tag.
+    def self.tag(dir : Path, name : String, message : String) : Nil
+      ask(dir, ["tag", "--annotate", "--message", message, name], "create the tag #{name}")
+    end
+
+    # Runs git on *args* in *dir* and returns what it prints. *what* names the
+    # work in the error.
+    private def self.ask(dir : Path, args : Array(String), what : String) : String
+      output = IO::Memory.new
+      error = IO::Memory.new
+      unless run(["-C", dir.to_s] + args, output, error).success?
+        raise UserError.new("git cannot #{what}:\n#{error.to_s.strip}")
+      end
+      output.to_s
+    end
+
     # Whether two commit hashes, either of them abbreviated, are one commit.
     def self.same_commit?(a : String, b : String) : Bool
       a.starts_with?(b) || b.starts_with?(a)

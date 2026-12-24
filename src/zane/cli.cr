@@ -8,6 +8,7 @@ require "./commands/deps"
 require "./commands/inspect"
 require "./commands/lsp"
 require "./commands/new"
+require "./commands/release"
 require "./commands/self"
 require "./commands/toolchain"
 
@@ -44,6 +45,9 @@ module Zane::CLI
       fetch                  fetch what a build needs, so it can then run offline;
                              takes --target TRIPLE and --build-argument ARGUMENT, each repeatable
       tree [--test]          show the packages the project, or its test build, depends on
+      release <tag>          build the library packages' objects from the last commit, record
+                             them in zane-artifacts.coda, commit that and tag it; takes
+                             --targets TRIPLE ..., this machine when omitted
       cache list|path|clean  show, locate or empty the package cache; list and clean
                              cover the C archives packages name by URL too
       toolchain install [version]  install the latest compiler release, or the version named
@@ -90,6 +94,7 @@ module Zane::CLI
       when "remap"     then Commands::Remap.new(true, args[1..], stdout, stderr).run
       when "unremap"   then Commands::Remap.new(false, args[1..], stdout, stderr).run
       when "tree"      then Commands::Tree.new(args[1..], stdout, stderr).run
+      when "release"   then Commands::Release.new(args[1..], stdout, stderr).run
       when "cache"     then Commands::Cache.new(args[1..], stdout, stderr).run
       when "toolchain" then Commands::Toolchain.new(args[1..], stdout, stderr).run
       when "self"      then Commands::SelfCommand.new(args[1..], stdout, stderr).run

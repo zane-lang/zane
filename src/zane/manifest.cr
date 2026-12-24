@@ -224,6 +224,12 @@ module Zane
         @fixed_region, @spawned_fixed_region)
     end
 
+    # The manifest with no `remaps`, so no version replaces a pinned version.
+    def without_remaps : Manifest
+      Manifest.new(@root, @zane_version, @version_pattern, @deps, @test_deps, [] of String, @resolutions, @zane_commit,
+        @fixed_region, @spawned_fixed_region)
+    end
+
     # The compiler the two files pin, its tag and commit. A dependency's
     # prebuilt objects were built by the compiler its files pin (§3.2). The tag
     # is empty when the manifest names none.

@@ -576,16 +576,14 @@ package, so the directory holds at most two answers for each package and target.
 
 | Command | Does |
 |---|---|
-| `zane release <tag> [--targets T…]` | Refuses a dirty tree, a tag that does not fit `version-pattern`, and any path `from` in `deps`. For a project with library packages, has the compiler its `zane-version` names write their `!`-prefixed objects for each target, with the files it writes beside them (§5), packs one archive per target of all of them, writes `zane-artifacts.coda`, commits and tags. An object whose marked calls read the build's arguments is packed with the compiler's mark (§5), so a project that depends on the release compiles it from source with its own arguments (§3.1). Archives are left in `out/release/<tag>/`. |
-| `zane release upload <tag>` | Uploads those exact archives to the GitHub Release, then downloads each one and checks its hash. The only GitHub-specific step; fetching needs only HTTPS. |
+| `zane release <tag> [--targets T…]` | Builds the objects of the project's library packages for each target, packs one archive per target, writes `zane-artifacts.coda`, commits that file and tags the commit. Leaves the archives in `out/release/<tag>/`. §4.3 describes each step. |
+| `zane release upload <tag>` | Uploads those exact archives to the GitHub Release, then downloads each one and checks its hash. The only GitHub-specific step; fetching needs only HTTPS. Not built yet. |
 | `zane toolchain install [tag]` | Installs the latest published compiler release, or the tag named, into the shared toolchain directory (§4.1). Works outside a project. |
 | `zane toolchain update [tag] [--accept-tag-move]` | Installs the tag named, or else the newest release of the project's major, found by listing the tags of `zane-lang/compiler` with `git ls-remote`, as `install` does, then moves the project's compiler pin to it: `zane-version` and `zane-commit` together. Resolves the project's graph with that pin first, as `update` does (§3), so a pin older than a package's `zane-version`, or of another major, is refused and nothing is written. It compiles nothing, so a dependency the new compiler cannot build as pinned does not stop it: `zane update` then moves that dependency to a version the compiler builds, and the next build compiles them. When the tag named is the project's current `zane-version`, and that tag now points to another commit than `zane-commit`, the tag has moved: without the flag, `zane toolchain update` refuses it with a security error. |
 | `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
 | `zane self install-std` | Puts the newest `std` in the package cache, for `zane new` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
 | `zane cache list` / `path` / `clean [--stale]` | Lists each version in `~/.zane/packages` with the targets its objects are ready for and its size, then each C archive in `~/.zane/archives` (§3.1) with its SHA-256 and size; prints the directory of the versions; or empties both directories, and `~/.zane/answers` (§3.2). With `--stale`, removes only what no build uses: the parts an interrupted fetch left beside where they go, in both, and rewritten objects without their record. |
 | `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
-
-The design of a release's output for a project's programs is still open.
 
 ### 4.1 Installed toolchains
 
@@ -649,6 +647,64 @@ what `zane new` falls back to offline (§2.1). The installers run
 warned of, since the CLI is installed either way. An older `zane`, which does
 not do this, updates itself without it, so after updating from one, run
 `zane self install-std` once.
+
+### 4.3 Releasing a library
+
+`zane release <tag> [--targets T…]` carries out
+[`dependencies.md` §3.2](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#32-publishing-a-release)
+up to the upload. The targets follow `--targets`, and the host is the only
+target when none is named. Each `T` is spelled as `build` spells it (§2.3),
+since a build finds its row by that name.
+
+**What stops a release**, before anything is compiled:
+
+- a project that is not at the root of its git repository, where `zane` reads
+  a library's files;
+- a tag that does not fit the project's `version-pattern`, or that the
+  repository already has;
+- a project with no public library package. The design of a release's output
+  for a project's programs is still open;
+- a path `from` in `deps`. A `test-deps` row may keep one, since no other
+  project reads it;
+- a tree with changes that are not committed, a file git neither tracks nor
+  ignores among them;
+- a remote `origin` that is not a repository on `github.com`, since the URLs of
+  the archives name that repository's release;
+- a compiler that is not installed, or whose commit is not the project's
+  `zane-commit`. `zane` refuses to run while `ZANE_COMPILER` is set, and it
+  never takes a `zanec` from `PATH`: other projects take the pin as the
+  compiler that built the objects (§3.1).
+
+**What it builds.** `zane` checks the last commit out into
+`out/release/.work/` and builds from there, so an object holds what the
+tag holds, and neither a file git ignores nor an edit made during the build
+reaches it. For each target the compiler writes the optimized objects of all
+library packages, private ones and subpackages included, with
+`--object --no-root` (§5). The project's packages have no stamp, so their
+symbols begin with `!`. The dependencies have theirs, at the versions the
+lock file pins; the project's `remaps` do not apply, as when `zane` compiles a
+dependency from source. The archive holds every file the compiler wrote,
+under `build/`. An object whose marked calls read the build's arguments is
+packed with the compiler's mark, so a project that depends on the release
+compiles it from source with its own arguments (§3.1). An archive records no
+time and no owner, so equal objects give an equal hash.
+
+**What it records.** `zane-artifacts.coda` gets one row for each target, in
+place of the rows of the release before. The URL is
+`https://github.com/<owner>/<repository>/releases/download/<tag>/<repository>-<target>.tar.gz`.
+`zane` commits that file alone, as `Release <tag>`, and gives the commit an
+annotated tag. When a target does not compile or git refuses the commit,
+nothing is committed or tagged and no archive is kept.
+
+`zane` pushes nothing and uploads nothing. It ends by naming the archives and
+the GitHub Release they belong to. The hashes are committed before the
+upload, so the author has to upload those exact files; no build can link the
+release until they are there.
+
+At major `0`, a release helps only the projects built by the compiler it pins
+(§3.1). A library whose code did not change therefore needs a new release, with
+its `zane-version` moved, for each compiler its users move to, or they compile
+it from source.
 
 ---
 
@@ -741,7 +797,7 @@ which only `zane` reads off the directories, so the contract is:
   empty file that marks the read
   ([compiler `comptime.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/comptime.md));
   `zane` keys the cache on it and links none of it.
-  `zane release` packs the first (§4), and a dependency compiled from source
+  `zane release` packs the first (§4.3), and a dependency compiled from source
   or a path is the second (§3.1).
 - **`--reached OUT`**, given `--root` or `--no-root` and the `--package` and
   `--import` flags of a build, writes to `OUT`, one to a line, the name of
@@ -801,7 +857,7 @@ subpackage it tests
    primitives (`@primitives$`) directly, as the compiler's test fixtures do.
 2. **Dependencies.** `new`, which fetches a template's repository, `add`, `remove`, `update`, `dev`, `remap`, `fetch`,
    `tree`, and the cache (§3, §3.1). Built.
-3. **Releases.** `release` and `release upload`, and cross-compilation.
+3. **Releases.** `release` (§4.3), built, and `release upload`, still to come.
 4. **Toolchains.** `toolchain install [tag]` and `toolchain update [tag]`,
    and `self update [tag]` and `self install-std` for the CLI itself (§4.2).
    Built.
