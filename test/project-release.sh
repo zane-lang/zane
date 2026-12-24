@@ -7,7 +7,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT
 mkdir -p "$scratch/bin"
-export LOG="$scratch/log" PROTECTED='' FAIL_AT=''
+export LOG="$scratch/log" PROTECTED='' FAIL_AT='' LOST=''
 
 cat > "$scratch/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -61,7 +61,7 @@ case "$url" in
             echo 'HTTP 422' >&2; exit 1
         fi
         g update-ref "$branch" "$(field .sha)"; echo '{}' ;;
-    git/refs) g update-ref "$(field .ref)" "$(field .sha)" ''; echo '{}' ;;
+    git/refs) g update-ref "$(field .ref)" "$(field .sha)" ''; [[ -z "$LOST" ]] || { echo 'HTTP 502' >&2; exit 1; }; echo '{}' ;;
     *) echo "unexpected $url" >&2; exit 9 ;;
 esac | jq -r "$jq"
 SH
@@ -168,7 +168,6 @@ export DEFAULT_BRANCH=main
 start
 TAG='' BUMP=minor passes plan
 grep -Fxq 'tag=v0.1' "$GITHUB_OUTPUT"
-grep -Fxq 'latest=true' "$GITHUB_OUTPUT"
 TAG='' BUMP=major CONFIRM=v1.0 passes plan
 grep -Fxq 'tag=v1.0' "$GITHUB_OUTPUT"
 TAG='' BUMP=major CONFIRM=v2.0 refuses 'The next major release is v1.0.' plan
@@ -178,7 +177,7 @@ echo 'version-pattern v*.+.++' > zane.coda
 TAG='' BUMP=minor refuses "The tag v0.1 does not fit the project's version-pattern, v*.+.++." plan
 git checkout --quiet zane.coda
 git -C "$ORIGIN" tag v0.1
-TAG='' BUMP=minor refuses 'no commit since v0.1' plan
+TAG='' BUMP=minor refuses 'v0.1 has a tag but no published release' plan
 KIND=program TARGETS=x86_64-linux-gnu TAG='' BUMP=minor passes plan
 test "$(grep '^tag=' "$GITHUB_OUTPUT" | tail -n 1)" = tag=v0.1
 
@@ -232,8 +231,17 @@ test "$count" = 5
 test "$(cat "$RELEASES/v1.2/state")" = public
 
 library
-LATEST=false passes publish-library
-grep -Fxq 'release edit v1.2 --draft=false --latest=false' "$LOG"
+BUMP=minor LATEST=true passes publish-library
+library
+git -C "$ORIGIN" tag v2.0
+BUMP=minor LATEST=false passes publish-library
+# A tag that exists although its request failed keeps the draft it needs.
+library
+LOST=1 refuses 'The tag v1.2 may exist' publish-library
+test "$(cat "$RELEASES/v1.2/state")" = draft
+library
+FAIL_AT=git/refs refuses 'HTTP 500' publish-library
+unreleased
 
 # A branch that is protected, or has moved, stops the release, unless the
 # release leaves the branch alone.

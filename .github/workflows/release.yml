@@ -26,7 +26,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-      latest: ${{ steps.version.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +42,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          next=$(bash .github/scripts/next-version.sh)
-          VERSION=$(sed -n 's/^version=//p' <<< "$next") bash .github/scripts/release-tag.sh check
-          echo "$next" >> "$GITHUB_OUTPUT"
+          VERSION=$(bash .github/scripts/next-version.sh)
+          export VERSION
+          bash .github/scripts/release-tag.sh check
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -60,7 +60,6 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
-      LATEST: ${{ needs.prepare.outputs.latest }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SOURCE_SHA: ${{ github.sha }}
@@ -92,4 +91,6 @@ jobs:
           gh release create "$VERSION" dist/* --verify-tag \
             --title "$VERSION" --generate-notes --draft
       - name: Publish the complete release
-        run: gh release edit "$VERSION" --draft=false --latest="$LATEST"
+        run: |
+          latest=$(bash .github/scripts/next-version.sh latest "$VERSION")
+          gh release edit "$VERSION" --draft=false --latest="$latest"

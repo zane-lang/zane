@@ -88,7 +88,10 @@ export ZANE_TEST_FAILURE=
 expect_failure 'v0.0; touch unwanted'
 expect_failure $'v0.0\ninvalid'
 expect_failure v00.0
+: > "$ZANE_TEST_LOG"
 expect_failure v0.0.0
+grep -q 'use a version such as' "$scratch/output"
+test ! -s "$ZANE_TEST_LOG"
 expect_failure v0.0 extra
 export ZANE_TEST_ARCH=aarch64
 expect_failure v0.0

@@ -59,8 +59,9 @@ jobs:
       confirm: ${{ inputs.confirm }}
 ```
 
-Then open **Actions → Release minor → Run workflow**. The workflow works out the
-tag, as [below](#which-tag-a-release-gets), and
+Then open **Actions → Release minor → Run workflow**. For a new major, open
+**Release major** instead and type its tag, such as `v1.0`. The workflow works
+out the tag, as [below](#which-tag-a-release-gets), and
 
 1. packs the objects of the library packages with `zane pack`. The Linux job
    packs for `x86_64-linux-gnu` and `aarch64-linux-gnu`, the macOS job for
@@ -79,7 +80,7 @@ source. From major version `1` on, any compiler of the same major links them
 ### Which tag a release gets
 
 Tags have the form `vMAJOR.MINOR`, and the project's `version-pattern` is
-`v*.+`. Nobody types the next tag, so a release cannot skip a version by a slip:
+`v*.+`. The workflow works out the next tag, so a release cannot skip a version:
 
 - `bump: minor` raises the minor of the newest tag, `v0.9` to `v0.10`. The first
   release is `v0.1`. A branch without a commit since that tag is refused.
@@ -207,5 +208,8 @@ seconds of a run can leave one of these behind:
   again on the branch, which now begins from that commit.
 - The tag, with a release that is still a draft. For a library, publish the draft
   by hand on the repository's releases page: the workflow creates the tag only
-  after it uploaded every archive. For a program, delete the draft and run the
-  workflow again, since the tag may be older than the draft.
+  after it uploaded every archive. For a program, delete the draft and re-run
+  the failed jobs of that run, which keep its tag and commit.
+
+With `bump`, nothing newer is released while the newest tag has no published
+release.

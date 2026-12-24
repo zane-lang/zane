@@ -8,6 +8,8 @@ set -euo pipefail
 
 usage='usage: project-release.sh plan|packages|test|pack|publish-library|build|publish-programs'
 
+scripts=$(cd "$(dirname "$0")" && pwd)
+
 fail() { echo "::error::$*"; exit 1; }
 
 sha256() {
@@ -70,16 +72,14 @@ check_tag() {
 }
 
 # Check what can be checked before any runner builds, and write the outputs
-# `tag`, `latest`, `zane-version`, `targets` and `matrix`.
+# `tag`, `zane-version`, `targets` and `matrix`.
 plan() {
-    local pattern shape known target runner url chosen='' runners='' matrix next latest='' reuse=true
+    local pattern shape known target runner url chosen='' runners='' matrix reuse=true
     if [[ -n "${BUMP:-}" ]]; then
         [[ -z "$TAG" ]] || fail 'Give either bump or tag, not both.'
         # The tag of a library names a commit that the failed run made.
         if [[ "$KIND" == library ]]; then reuse=false; fi
-        next=$(REUSE_TAG=$reuse "$BASH" "$(dirname "$0")/next-version.sh")
-        TAG=$(sed -n 's/^version=//p' <<< "$next")
-        latest=$(sed -n 's/^latest=//p' <<< "$next")
+        TAG=$(REUSE_TAG=$reuse "$BASH" "$scripts/next-version.sh")
     fi
     # The tag becomes part of URLs and arguments, so it holds only what `zane`
     # takes in one.
@@ -123,7 +123,7 @@ plan() {
         ZANE_VERSION=${url##*/}
     fi
     [[ "$ZANE_VERSION" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || fail 'zane-version is not a version of zane, such as v0.27.'
-    { echo "tag=$TAG"; echo "latest=$latest"; echo "zane-version=$ZANE_VERSION"; echo "targets=${chosen# }"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
+    { echo "tag=$TAG"; echo "zane-version=$ZANE_VERSION"; echo "targets=${chosen# }"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
 }
 
 # Install the Debian packages APT_PACKAGES names, on Linux.
@@ -180,20 +180,34 @@ pack() {
     done
 }
 
+# Delete this run's draft. A library's tag may exist although the request that
+# made it failed, and the draft then holds the only archives of its commit.
+discard_draft() {
+    local commit
+    if [[ "$KIND" == library ]]; then
+        if ! commit=$(tagged_commit) || [[ -n "$commit" ]]; then
+            echo "::error::The tag $TAG may exist. If it does, publish its draft by hand; otherwise delete the draft."
+            return
+        fi
+    fi
+    gh release delete "$TAG" --yes || true
+}
+
 # Create the release from the files in dist/, as a draft first: a failed upload
 # leaves no incomplete public release. A failure before the tag exists takes the
 # draft back, so the workflow can run again.
 draft() {
     gh release create "$TAG" --title "$TAG" --generate-notes --draft
     # Only from here on is the draft this run's own.
-    trap 'gh release delete "$TAG" --yes || true' EXIT
+    trap discard_draft EXIT
     gh release upload "$TAG" dist/*
 }
 
-# LATEST is empty for a tag that the caller chose, and GitHub then decides which
-# release is the latest.
+# GitHub decides which release is the latest when the caller chose the tag.
 publish_draft() {
-    gh release edit "$TAG" --draft=false ${LATEST:+"--latest=$LATEST"}
+    local latest=''
+    if [[ -n "${BUMP:-}" ]]; then latest=$("$BASH" "$scripts/next-version.sh" latest "$TAG"); fi
+    gh release edit "$TAG" --draft=false ${latest:+"--latest=$latest"}
 }
 
 create_ref() {

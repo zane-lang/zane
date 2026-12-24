@@ -6,7 +6,7 @@ releases: a fix is a new minor, so each major can be maintained on its own.
 
 ## Running the release
 
-Nobody types the version. The workflow works it out from the tags that exist
+The workflow works out the version from the tags that exist
 (`.github/scripts/next-version.sh`), so a release cannot skip one.
 
 - **Actions → Release minor → Run workflow**, on `main`, releases the next
@@ -14,7 +14,7 @@ Nobody types the version. The workflow works it out from the tags that exist
   the last release.
 - **Actions → Release major → Run workflow**, on `main`, releases the next
   major: `v1.0` after `v0.28`. You type that tag to confirm, and the run fails
-  when the next major has another tag.
+  unless it matches the version that the workflow worked out.
 
 The workflow tests and builds Linux x86_64, macOS arm64 and Windows x86_64
 from the exact commit selected when it starts. It embeds the tag in
@@ -26,10 +26,12 @@ Only the publishing job has write access.
 ## Maintaining an older major
 
 `main` always carries the newest major. To fix a bug in an older one, make a
-branch from its last tag, named after the major, such as `v1` from `v1.8`, and
-push it. **Release minor** on that branch releases `v1.9`, which does not become
+branch from its last tag, named after the major, such as `v1` from `v1.8`,
+commit the fix there and push it. **Release minor** on that branch releases `v1.9`, which does not become
 the latest release. A branch needs to exist only once there is such a fix, and
-it runs the workflows as they were at the tag it began from.
+it runs the workflows as they were at the tag it began from. A tag from before
+`release-minor.yml` existed needs the release workflows and scripts of `main`
+committed to the branch first.
 
 ## When a step fails
 
@@ -37,7 +39,8 @@ An existing tag is reused only when it points to the exact source commit and
 has no release. If tag creation succeeds but release creation fails, use
 **Re-run failed jobs** on the original Actions run: it keeps the original
 commit and reuses the successful builds. A new run on the same commit takes the
-same tag again. A tag pointing elsewhere, or a draft
+same tag again. No newer version is released while the newest tag has no
+published release. A tag pointing elsewhere, or a draft
 or published release for that tag, is refused.
 
 If uploading fails, inspect and finish the draft, or remove the draft before
