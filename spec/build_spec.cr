@@ -34,7 +34,7 @@ class BrokenIO < IO
   end
 end
 
-PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ROOT_KIND)
+PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_NO_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED)
 
 # Where tier 1 of a program built into *path* goes (Commands::ProjectCommand#tier_library).
 TIER = {{ flag?(:win32) ? ".dll" : flag?(:darwin) ? ".dylib" : ".so" }}
@@ -597,6 +597,146 @@ describe Zane::Commands do
       end
       zane(Zane::Commands::Run, ["tool"], root)[0].should eq 0
       built(log).should eq ["--build #{root / "out" / "run" / "tool#{EXE}"} --tiered --root --package tool=#{root / "bin" / "tool"} --import tool:tool=tool"]
+    end
+  end
+
+  it "starts a program again without the compiler while nothing it was built from has changed" do
+    files = {"bin/demo/main.zn" => "package demo;\n", "bin/demo/demo.c" => "", "lib/math/math.zn" => "package math;\n"}
+    with_project(files) do |root, log|
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      ENV["FAKE_WARNING"] = "Warning: look here"
+      builds = ->(args : Array(String)) do
+        backdate(root)
+        File.delete?(log)
+        zane(Zane::Commands::Run, args, root)[2].should eq "Warning: look here\n"
+        logged(log).any?(&.starts_with?("--build "))
+      end
+      builds.call([] of String).should be_true
+      builds.call(["--", "x"]).should be_false
+      logged(log).should be_empty
+      File.write(root / "bin" / "demo" / "main.zn", "package demo;\n\n")
+      builds.call([] of String).should be_true
+      File.write(root / "bin" / "demo" / "added.h", "")
+      builds.call([] of String).should be_true
+      File.write(root / "lib" / "math" / "more.zn", "package math;\n")
+      builds.call([] of String).should be_true
+      File.write(root / "lib" / "math" / ".more.zn", "package math;\n")
+      builds.call([] of String).should be_true
+      File.write(root / "lib" / "math" / ".more.zn.swp", "")
+      builds.call([] of String).should be_false
+      Dir.mkdir(root / "lib" / "more")
+      File.write(root / "lib" / "more" / "more.zn", "package more;\n")
+      builds.call([] of String).should be_true
+      File.delete(root / "bin" / "demo" / "demo.c")
+      builds.call([] of String).should be_true
+      builds.call(["--build-argument", "a"]).should be_true
+      builds.call(["--build-argument", "a"]).should be_false
+      File.write(root / "zane.coda", File.read(root / "zane.coda") + "\n")
+      builds.call(["--build-argument", "a"]).should be_true
+      File.write(root / "out" / "run" / "demo#{EXE}.kept", "{")
+      builds.call(["--build-argument", "a"]).should be_true
+      builds.call(["--build-argument", "a"]).should be_false
+    end
+  end
+
+  it "keeps no record of a build whose source changed while it ran" do
+    with_project do |root, log|
+      source = root / "bin" / "demo" / "main.zn"
+      # A time after the build's start, as a change during the build has.
+      File.utime(Time.utc + 1.hour, Time.utc + 1.hour, source)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_false
+      File.utime(Time.utc - 1.hour, Time.utc - 1.hour, source)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_true
+    end
+  end
+
+  it "keeps no record when a project file changed after the command began, or a source is gone" do
+    with_project do |root, log|
+      backdate(root)
+      program = root / "demo"
+      File.write(program, "")
+      kept = ->(inputs : Array(String)) do
+        File.delete?(Zane::KeptBuild.path(program))
+        built = Time.utc
+        Zane::KeptBuild.keep(program, "key", [] of String, "", inputs, [root], built - 10.minutes, built)
+        File.exists?(Zane::KeptBuild.path(program))
+      end
+      Dir.mkdir(root / "fetched")
+      dependency = root / "fetched" / "dep.zn"
+      File.write(dependency, "")
+      during = Time.utc - 5.minutes
+      File.utime(during, during, dependency)
+      kept.call([dependency.to_s]).should be_true
+      kept.call([(root / "fetched" / "gone.zn").to_s]).should be_false
+      File.utime(during, during, root / "zane.coda")
+      kept.call([] of String).should be_false
+    end
+  end
+
+  it "builds tier 1 of an unchanged program that ended before it was done" do
+    with_project do |root, log|
+      backdate(root)
+      ENV["FAKE_TIER_HANG"] = "1"
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      ENV.delete("FAKE_TIER_HANG")
+      File.delete?(log)
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      logged(log).map(&.split.first).should eq ["--tier-up"]
+      File.exists?(root / "out" / "run" / "demo.tier1#{TIER}").should be_true
+    end
+  end
+
+  it "starts an unchanged test package again without the compiler" do
+    with_project({"bin/demo/main.zn" => "package demo;\n", "test/math/main.zn" => "package test;\n"}) do |root, log|
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      backdate(root)
+      zane(Zane::Commands::Test, [] of String, root)[0].should eq 0
+      File.delete(log)
+      zane(Zane::Commands::Test, [] of String, root)[0].should eq 0
+      logged(log).should be_empty
+    end
+  end
+
+  it "runs no program after a failed build of one that ran before" do
+    with_project do |root, log|
+      backdate(root)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      File.write(root / "bin" / "demo" / "main.zn", "package demo;\n\n")
+      ENV["FAKE_ZANEC_STATUS"] = "1"
+      2.times { zane(Zane::Commands::Run, [] of String, root).should eq({1, "", "fake compiler error\n"}) }
+    end
+  end
+
+  it "passes over a directory named like a source when it asks what a package is" do
+    with_project do |root|
+      Dir.mkdir(root / "bin" / "demo" / "assets.zn")
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+    end
+  end
+
+  it "asks once whether an unchanged package of bin/ is a program" do
+    with_project({"bin/app/main.zn" => "package app;\n\nUnit main() {}\n"}) do |root, log|
+      ENV["FAKE_ROOT_KIND"] = "1"
+      zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
+      # Without the kept answer, the compiler that has no such flag would make
+      # the plugin below a program.
+      File.write(root / "bin" / "app" / "main.zn", "package app;\n\nexport tool[app$App];\n")
+      zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
+      ENV.delete("FAKE_ROOT_KIND")
+      zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
+      logged(log).map(&.split.first).should eq ["--build", "--library", "--library"]
+    end
+  end
+
+  it "says how to get a compiler that `run` can build with" do
+    with_project do |root|
+      ENV["FAKE_NO_LINK_AFTER"] = "1"
+      expect_raises(Zane::UserError, "`zane toolchain update` moves the project to the newest compiler release") do
+        zane(Zane::Commands::Run, [] of String, root)
+      end
     end
   end
 

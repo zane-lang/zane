@@ -26,6 +26,11 @@ module Zane
       dir / "archives"
     end
 
+    # What the compiler answered about packages (`Answers`).
+    def self.answers : Path
+      dir / "answers"
+    end
+
     # Creates the directory *path* and its missing parents. `Dir.mkdir_p`
     # raises when another process creates one of them between its check and its
     # own attempt, so this method then tries again: once for each part of

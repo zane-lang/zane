@@ -170,6 +170,7 @@ private def with_registry(&)
     FileUtils.rm_rf(base)
     FileUtils.rm_rf(Zane::Home.packages)
     FileUtils.rm_rf(Zane::Home.archives)
+    FileUtils.rm_rf(Zane::Home.answers)
   end
 end
 
@@ -821,6 +822,29 @@ describe Zane::Commands::Add do
     end
   end
 
+  it "builds a program again once a path dependency's source, manifest or lock file changed" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      local = registry.dir / "math"
+      zane(["dev", "math", local.to_s], project)[0].should eq 0
+      builds = -> do
+        backdate(project)
+        backdate(local)
+        File.delete?(log)
+        zane(["run"], project)[0].should eq 0
+        File.exists?(log) && File.read_lines(log).any?(&.starts_with?("--build "))
+      end
+      builds.call.should be_true
+      source = Dir.glob((local / "lib" / "**" / "*.zn").to_posix.to_s).first
+      [source, local / "zane.coda", local / "zane-lock.coda"].each do |file|
+        builds.call.should be_false
+        File.open(file, "a", &.puts)
+        builds.call.should be_true
+      end
+    end
+  end
+
   it "keeps a path dependency rather than switching it to source" do
     with_registry do |registry, project|
       registry.publish("math", "v1.0")
@@ -1001,6 +1025,19 @@ describe "the progress display" do
       _, lines = zane_on_terminal(["test"], project)
       lines.count(&.includes?("from the cache")).should eq 1
       lines.count(&.starts_with?("#{done} Compiled test/")).should eq 2
+    end
+  end
+
+  it "goes on with the build's step after the steps of the dependencies compiled during it" do
+    with_registry do |registry, project, _|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math"), "--from-source"], project)[0].should eq 0
+      FileUtils.rm_rf(Zane::Home.packages)
+      zane(["check"], project)[0].should eq 0
+      _, lines = zane_on_terminal(["run"], project)
+      lines.last.should start_with "#{done} Compiled bin/app/; its optimized build starts in the background"
+      lines.count(&.includes?("ompil")).should be > 1
+      lines.none?(&.includes?("Compiling")).should be_true
     end
   end
 
@@ -1773,7 +1810,12 @@ describe Zane::CArchives do
       runs = File.read_lines(log).reject(&.starts_with?("--url-archives "))
       runs.map(&.split.first).should contain "--check"
       runs.each(&.should(contain("--archives #{Zane::Home.archives}")))
-      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 3
+      # The host's list is asked for once, and kept for the commands after.
+      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 1
+      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("other", "for other")))
+      zane(["run"], project)[0].should eq 0
+      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 2
+      File.exists?(c_archive_path("for other")).should be_true
     end
   end
 
@@ -1933,8 +1975,10 @@ describe Zane::CArchives do
       zane(["cache", "clean", "--stale"], project)[0].should eq 0
       File.exists?(partial).should be_false
       File.exists?(c_archive_path("for all")).should be_true
-      zane(["cache", "clean"], project)[0].should eq 0
+      Zane::Answers.new.keep("root-kind", "p", "t", "asked", "x" * 5_000_000) { "asked" }
+      zane(["cache", "clean"], project)[1].should match /: 4\.\d+MiB freed/
       Dir.exists?(Zane::Home.archives).should be_false
+      Dir.exists?(Zane::Home.answers).should be_false
     end
   end
 end

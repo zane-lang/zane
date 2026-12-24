@@ -6,7 +6,8 @@ module Zane::Commands
   # `zane cache list`, `zane cache path` and `zane cache clean [--stale]`
   # (docs/design/cli.md §4): the package cache every project shares, and
   # beside it the C archives that packages name by URL (spec dependencies.md
-  # §7).
+  # §7). `clean` also removes the compiler's kept answers (`Answers`), which
+  # are too small to list.
   class Cache
     USAGE = "usage: zane cache list | path | clean [--stale]"
 
@@ -15,7 +16,7 @@ module Zane::Commands
     PARTIAL = /\A\..+\.[0-9a-f]{8}\z/
 
     def initialize(@args : Array(String), @output : IO, @error : IO, @dir : Path = Home.packages,
-                   @archives : Path = Home.archives)
+                   @archives : Path = Home.archives, @answers : Path = Home.answers)
     end
 
     def run : Int32
@@ -53,9 +54,10 @@ module Zane::Commands
     end
 
     private def clean : Nil
-      freed = size(@dir) + size(@archives)
+      freed = size(@dir) + size(@archives) + size(@answers)
       FileUtils.rm_rf(@dir)
       FileUtils.rm_rf(@archives)
+      FileUtils.rm_rf(@answers)
       @output.puts "Emptied the package cache, #{@dir}, and the C archives, #{@archives}: #{freed.humanize_bytes} freed."
     end
 

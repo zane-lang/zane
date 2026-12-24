@@ -130,6 +130,12 @@ module Zane
       remap
     end
 
+    # The directories of the path dependencies, the only packages of the graph
+    # whose files may change.
+    def path_roots : Array(Path)
+      @packages.select(&.from.path?).map(&.manifest.root)
+    end
+
     # The dependencies the project's manifest pins, in its order.
     def direct : Array(Edge)
       @edges[""]? || [] of Edge

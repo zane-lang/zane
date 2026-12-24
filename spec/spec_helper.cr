@@ -25,3 +25,15 @@ end
 
 # Toolchains the specs install go here, never into the real ~/.zane.
 ENV["ZANE_HOME"] = File.join(Dir.tempdir, "zane-spec-home-#{Process.pid}")
+
+# Makes the files a person writes under *root* an hour older when they were
+# written in the last minute, so a build may be kept (`KeptBuild`) even on a
+# file system that keeps whole seconds.
+def backdate(root : Path) : Nil
+  Dir.glob((root / "**" / "*").to_posix.to_s, match: :dot_files) do |path|
+    next unless Zane::KeptBuild::SOURCES.includes?(File.extname(path))
+    modified = File.info(path).modification_time
+    next if modified < Time.utc - 1.minute
+    File.utime(modified - 1.hour, modified - 1.hour, path)
+  end
+end

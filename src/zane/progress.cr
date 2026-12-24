@@ -65,6 +65,8 @@ module Zane
     # the command prints next comes after it.
     @written = Channel(Nil).new
     @active = false
+    # The step last begun.
+    @begun : Begin?
 
     # The drawing thread's state.
     @step : Begin?
@@ -145,6 +147,27 @@ module Zane
       tell(Note.new(text))
     end
 
+    # Runs the block during the running step. A step the block starts takes
+    # the running step's place on the display, which the running step takes
+    # back once the block returns, its time still counted from its start.
+    def during(& : -> T) : T forall T
+      outer = @active ? @begun : nil
+      return yield unless outer
+      @active = false
+      begin
+        result = yield
+        done
+        result
+      rescue error
+        fail
+        raise error
+      ensure
+        @active = true
+        @begun = outer
+        @updates.send(outer)
+      end
+    end
+
     # Runs a program as the step *label*, done as *summary*. The block runs
     # it with the streams to write to, and returns its exit status. While
     # the display is shown, what the program writes is held and written to
@@ -175,7 +198,8 @@ module Zane
       done
       start
       @active = true
-      @updates.send(Begin.new(label, Time.instant, total, meter, unit))
+      begun = @begun = Begin.new(label, Time.instant, total, meter, unit)
+      @updates.send(begun)
     end
 
     # Sends *message* and waits until the line it adds is written.

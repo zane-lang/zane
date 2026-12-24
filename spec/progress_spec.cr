@@ -156,6 +156,26 @@ describe Zane::Progress do
     end
   end
 
+  it "goes on with a step after the steps that ran during it, and marks each failed when one raises" do
+    with_terminal do |terminal|
+      expect_raises(Exception, "no link") do
+        Zane::Progress.run(terminal) do |progress|
+          progress.step("Compiling app")
+          progress.during { progress.step("Compiling math") }.should be_nil
+          progress.done("Compiled app")
+          progress.step("Compiling tool")
+          progress.during do
+            progress.step("Compiling shapes")
+            raise "no link"
+          end
+        end
+      end
+      lines = plain(terminal).lines.map(&.split('\r').last.sub(/ \(.*\)\z/, "")).reject(&.empty?)
+      done, failed = Zane::Progress::DONE, Zane::Progress::FAILED
+      lines.should eq ["#{done} Compiling math", "#{done} Compiled app", "#{failed} Compiling shapes", "#{failed} Compiling tool"]
+    end
+  end
+
   it "has written a step's line by the time it is marked done, so what the command prints comes after" do
     with_terminal do |terminal|
       Zane::Progress.run(terminal) do |progress|
