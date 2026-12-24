@@ -47,6 +47,17 @@ require "../../src/zane/target"
 #     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
 #     every run, and one whose URL is not quoted, since an unquoted `#`
 #     starts a comment in Coda.
+#   - `--link-after FILE` writes the packages the build reaches to
+#     `FILE.reached`, all of them unless `FAKE_REACHED` is set, and then what
+#     `--write-backs` would write to FILE, and reads the objects to link from
+#     standard input. The log names them as `--link` would, in place of the
+#     flag and of `--inputs`, whose files are named at random. With
+#     `FAKE_NO_LINK_AFTER` set, it prints its usage and exits with 2, as a
+#     compiler that has no such flag does.
+#   - `--inputs OUT` writes the `.zn`, `.c` and `.coda` files of each package
+#     reached to OUT, and the path of `added.h` in the first package's
+#     directory, where a header would be read if it were there.
+#   - With `FAKE_WARNING` set, `--build` writes that warning.
 # - `--lsp --zane ZANE` logs its arguments, writes `log: ` to standard error
 #   and copies standard input to standard output. With `FAKE_NO_LSP` set, it
 #   prints its usage and exits with 2, as a compiler with no language server
@@ -148,8 +159,26 @@ elsif ARGV.first? == "--remap"
   _, from, to, input, output = ARGV
   File.write(output, "remapped #{from} #{to}\n#{File.read(input)}")
 elsif ARGV.includes?("--package")
+  if ARGV.includes?("--link-after") && ENV["FAKE_NO_LINK_AFTER"]?
+    STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
+    exit 2
+  end
+  after, inputs = {"--link-after", "--inputs"}.map { |flag| ARGV.index(flag).try { |i| ARGV.delete_at(i, 2)[1] } }
+  linked = [] of String
+  if after && ENV.fetch("FAKE_ZANEC_STATUS", "0") == "0"
+    packages = Zane::Compiler.values(ARGV, "--package").to_h { |value| {value.split('=', 2)[0], value.split('=', 2)[1]} }
+    names = ENV["FAKE_REACHED"]? ? reached : packages.keys
+    File.write("#{after}.reached", names.map { |id| "#{id}\n" }.join)
+    File.write("#{after}.partial", ENV.fetch("FAKE_WRITE_BACKS", "zanec write-backs 1\n"))
+    File.rename("#{after}.partial", after)
+    linked = STDIN.each_line.flat_map { |path| ["--link", path] }.to_a
+    if inputs
+      files = names.flat_map { |id| Dir.children(packages[id]).select(&.matches?(/\.(zn|c|coda)$/)).map { |f| File.join(packages[id], f) } }
+      File.write(inputs, (files << File.join(packages.first_value, "added.h")).join('\n'))
+    end
+  end
   if log = ENV["FAKE_ZANEC_LOG"]?
-    File.open(log, "a") { |f| f.puts ARGV.join(" ") }
+    File.open(log, "a") { |f| f.puts (ARGV.to_a + linked).join(" ") }
   end
   status = ENV.fetch("FAKE_ZANEC_STATUS", "0").to_i
   if status != 0
@@ -185,6 +214,7 @@ elsif ARGV.includes?("--package")
     File.write(ARGV[i + 1], ENV.fetch("FAKE_WRITE_BACKS", "zanec write-backs 1\n"))
   end
   if i = ARGV.index("--build")
+    ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }
     File.copy(Process.executable_path.not_nil!, ARGV[i + 1])
   end
   if i = ARGV.index("--library")

@@ -170,6 +170,7 @@ private def with_registry(&)
     FileUtils.rm_rf(base)
     FileUtils.rm_rf(Zane::Home.packages)
     FileUtils.rm_rf(Zane::Home.archives)
+    FileUtils.rm_rf(Zane::Home.answers)
   end
 end
 
@@ -1004,6 +1005,19 @@ describe "the progress display" do
     end
   end
 
+  it "goes on with the build's step after the steps of the dependencies compiled during it" do
+    with_registry do |registry, project, _|
+      registry.publish("math", "v1.0")
+      zane(["add", registry.url("math"), "--from-source"], project)[0].should eq 0
+      FileUtils.rm_rf(Zane::Home.packages)
+      zane(["check"], project)[0].should eq 0
+      _, lines = zane_on_terminal(["run"], project)
+      lines.last.should start_with "#{done} Compiled bin/app/; its optimized build starts in the background"
+      lines.count(&.includes?("ompil")).should be > 1
+      lines.none?(&.includes?("Compiling")).should be_true
+    end
+  end
+
   it "shows a check of each package as a step" do
     with_registry do |_, project, _|
       _, lines = zane_on_terminal(["check"], project)
@@ -1773,7 +1787,12 @@ describe Zane::CArchives do
       runs = File.read_lines(log).reject(&.starts_with?("--url-archives "))
       runs.map(&.split.first).should contain "--check"
       runs.each(&.should(contain("--archives #{Zane::Home.archives}")))
-      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 3
+      # The host's list is asked for once, and kept for the commands after.
+      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 1
+      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("other", "for other")))
+      zane(["run"], project)[0].should eq 0
+      File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 2
+      File.exists?(c_archive_path("for other")).should be_true
     end
   end
 
@@ -1935,6 +1954,7 @@ describe Zane::CArchives do
       File.exists?(c_archive_path("for all")).should be_true
       zane(["cache", "clean"], project)[0].should eq 0
       Dir.exists?(Zane::Home.archives).should be_false
+      Dir.exists?(Zane::Home.answers).should be_false
     end
   end
 end

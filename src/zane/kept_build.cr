@@ -3,36 +3,46 @@ require "json"
 require "./project"
 
 module Zane
-  # Experimental (compiler docs/experiments/fast-run): the record beside a
-  # program that `zane run` built, of the files it was built from. While none
-  # of them has changed, the next `zane run` starts the program at once,
-  # without running the compiler.
+  # The record beside a program that `run` or `test` built, of the files it was
+  # built from. While none of them has changed, the next `run` or `test` starts
+  # the program at once, without running the compiler (docs/design/cli.md
+  # §3.2).
   #
-  # The files are those the compiler lists (`zanec --inputs`), the project's
-  # manifest and lock file, and every source of the project's own packages. A
-  # file is unchanged when its size and modification time are. A file added or
-  # removed changes the entries of a directory on record: each directory that
-  # holds one of the sources, and each of the project's package directories.
+  # The files are those the compiler lists (`zanec --inputs`), some of them
+  # paths where a header would be read if it were there, and, in the project
+  # and in each path dependency, the manifest, the lock file and every source.
+  # A file is unchanged when its size and modification time are. A source
+  # added or removed changes the entries of a directory on record: each one
+  # that holds a source, and each package directory.
   class KeptBuild
     include JSON::Serializable
 
-    # The extensions of the files a person writes. What else a build reads,
-    # such as an object in a cache, is found by its path alone, so another
-    # file beside it changes nothing.
+    # The extensions of the files a person writes.
     SOURCES = {".zn", ".c", ".h", ".coda"}
+
+    # Those whose directory is on record. Where another header would be read
+    # instead of one the build read, the compiler lists its path.
+    LISTED = {".zn", ".c", ".coda"}
 
     record Stamp, size : Int64, seconds : Int64, nanoseconds : Int32 do
       include JSON::Serializable
+
+      def time : Time
+        Time.unix(seconds) + nanoseconds.nanoseconds
+      end
     end
 
     # What the build was asked for: the project's setting outside its files.
     getter key : String
     # The flags of the build, which tier 1 is built with.
     getter flags : Array(String)
-    @files : Hash(String, Stamp)
-    @directories : Hash(String, String)
+    # What the build warned of.
+    getter warnings : String
+    # Each path, with nil for one where there was no file or directory.
+    @files : Hash(String, Stamp?)
+    @directories : Hash(String, String?)
 
-    def initialize(@key, @flags, @files, @directories)
+    def initialize(@key, @flags, @warnings, @files, @directories)
     end
 
     # The key of a build by *compiler* with *arguments*, the build's own.
@@ -42,7 +52,7 @@ module Zane
     end
 
     def self.path(program : Path) : Path
-      Path["#{program}.inputs"]
+      Path["#{program}.kept"]
     end
 
     # The record of the build of *program* when it was asked for *key* and
@@ -59,26 +69,31 @@ module Zane
         @directories.all? { |path, entries| KeptBuild.entries(path) == entries }
     end
 
-    # Records the build of *program* from *inputs* and the project at *root*,
-    # started at *started*. Nothing is recorded when a source changed since,
-    # as the build may have read it before the change.
-    def self.keep(program : Path, key : String, flags : Array(String), inputs : Array(String), root : Path, started : Time) : Nil
-      packages = {"bin", "lib", Project::TEST_PACKAGE}.flat_map { |dir| tree(root / dir) }
+    # Records the build of *program* from *inputs* and the projects in *roots*,
+    # the program's own and its path dependencies', started at *started*.
+    # Nothing is recorded when a source changed since, as the build may have
+    # read it before the change.
+    def self.keep(program : Path, key : String, flags : Array(String), warnings : String,
+                  inputs : Array(String), roots : Array(Path), started : Time) : Nil
+      kinds = roots.flat_map { |root| {"bin", "lib", Project::TEST_PACKAGE}.map { |dir| root / dir }.to_a }
+      packages = kinds.flat_map { |dir| tree(dir) }
       own = packages.flat_map { |dir| Dir.children(dir).select(&.ends_with?(".zn")).map { |e| (dir / e).to_s } }
-      paths = inputs + own + [(root / Manifest::FILE).to_s, (root / Manifest::LOCK).to_s, program.to_s]
-      files = {} of String => Stamp
-      paths.each do |path|
-        stamp = stamp(path)
-        return unless stamp
-        return if SOURCES.includes?(File.extname(path)) && Time.unix(stamp.seconds) + stamp.nanoseconds.nanoseconds >= started
-        files[path] = stamp
+      manifests = roots.flat_map { |root| [(root / Manifest::FILE).to_s, (root / Manifest::LOCK).to_s] }
+      files = {} of String => Stamp?
+      (inputs + own + manifests + [program.to_s]).each do |path|
+        stamp = files[path] = stamp(path)
+        return if stamp && SOURCES.includes?(File.extname(path)) && stamp.time >= started
       end
-      read = (inputs + own).select { |p| SOURCES.includes?(File.extname(p)) }
-      directories = read.map { |p| File.dirname(p) } + packages.map(&.to_s) + [root.to_s]
-      kept = new(key, flags, files, directories.uniq.to_h { |d| {d, entries(d) || return} })
-      File.write(path(program), kept.to_json)
+      read = (inputs + own).select { |p| files[p] && LISTED.includes?(File.extname(p)) }
+      directories = read.map { |p| File.dirname(p) } + (kinds + packages).map(&.to_s)
+      kept = new(key, flags, warnings, files, directories.uniq.to_h { |d| {d, entries(d)} })
+      # Renamed into place whole, since another `zane` may be reading it.
+      partial = "#{path(program)}.#{Random::Secure.hex(4)}"
+      File.write(partial, kept.to_json)
+      File.rename(partial, path(program))
     rescue File::Error
       # The next run builds again.
+      File.delete?(partial) if partial
     end
 
     def self.stamp(path : String) : Stamp?

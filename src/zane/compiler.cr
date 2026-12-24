@@ -100,12 +100,6 @@ module Zane
       raise UserError.new("cannot run #{@path}: #{error.message}")
     end
 
-    # Experimental (compiler docs/experiments/fast-run): whether builds take
-    # the faster paths tried there.
-    def self.fast_run? : Bool
-      ENV["ZANE_FAST_RUN"]? == "1"
-    end
-
     # Runs the compiler on *args*, which hold `--link-after FILE`, its output
     # going to *output* and *error*, and returns its exit status. The block is
     # called once the compiler has written *file*, and gives the objects to

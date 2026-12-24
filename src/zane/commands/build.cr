@@ -1,6 +1,7 @@
 require "file_utils"
 require "json"
 require "option_parser"
+require "../answers"
 require "../c_archives"
 require "../compiler"
 require "../kept_build"
@@ -35,6 +36,7 @@ module Zane::Commands
     @graph : Graph? = nil
     @test_graph : Graph? = nil
     @diagnostics : Warnings? = nil
+    @answers = Answers.new
     @archives = CArchives.new
     @reached = Reached.new
     @build_arguments = [] of String
@@ -105,19 +107,25 @@ module Zane::Commands
     # its files, or was released before `--root-kind`, and that build reports
     # any error.
     private def plugin?(program : Layout::Program) : Bool
-      # Experimental (compiler docs/experiments/fast-run): a package that
-      # writes a `main` is taken for a program without asking the compiler; if
-      # it only names one, as in a comment, its build reports what is missing.
-      return false if Compiler.fast_run? && Dir.glob(program.dir / "*.zn").any? { |f| File.read(f).matches?(/^\S.* main\(/m) }
-      @plugins.put_if_absent(program) do
-        file = File.tempname("zane-root-kind", ".txt")
-        begin
-          quiet = IO::Memory.new
-          flags = ["--root-kind", file, "--root", "--package", "#{program.name}=#{program.dir}"]
-          compiler.run(flags, quiet, quiet) == 0 && File.read(file).strip == "plugin"
-        ensure
-          File.delete?(file)
-        end
+      @plugins.put_if_absent(program) { root_kind(program) == "plugin" }
+    end
+
+    # What the compiler answers `--root-kind` for *program*, `program` or
+    # `plugin`, or answered an earlier command for the same files; nil when it
+    # cannot answer.
+    private def root_kind(program : Layout::Program) : String?
+      dir = program.dir.to_s
+      sources = Dir.children(dir).select(&.ends_with?(".zn")).sort!.map { |name| {name, File.read(program.dir / name)} }
+      kept = @answers.find("root-kind", dir, Target::HOST, compiler, sources.to_json)
+      return kept if kept
+      file = File.tempname("zane-root-kind", ".txt")
+      begin
+        quiet = IO::Memory.new
+        flags = ["--root-kind", file, "--root", "--package", "#{program.name}=#{dir}"]
+        return unless compiler.run(flags, quiet, quiet) == 0
+        File.read(file).strip.tap { |kind| @answers.keep("root-kind", dir, Target::HOST, compiler, sources.to_json, kind) }
+      ensure
+        File.delete?(file)
       end
     end
 
@@ -288,45 +296,13 @@ module Zane::Commands
     # `run` and `test` do (docs/design/cli.md §2.4), returning its exit
     # status, or the compiler's when the build failed. The program starts as
     # the faster build, tier 0, while tier 1, the program optimized, is built
-    # beside it into a library tier 0 loads once it is there. A tier-1 build
-    # still going when the program ends is stopped.
+    # beside it into a library tier 0 loads once it is there.
+    #
+    # The tier-0 build finds the packages it reaches itself. The compiler is
+    # asked for them beforehand only when the cache may lack a C archive a
+    # package names, so that `zane` downloads none that the build does not
+    # reach.
     private def build_and_run(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
-      return build_at_once(what, flags, g, path, args) if Compiler.fast_run?
-      flags = narrow(flags)
-      status = check_unlisted(what, flags)
-      return status unless status == 0
-      Dir.mkdir_p(path.parent)
-      compiler = self.compiler
-      flags = with_archives(flags)
-      links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
-      library = tier_library(path)
-      tier1 = compiler.start(["--tier-up", library.to_s] + flags)
-      begin
-        status = compiling(what) { |output, error| compiler.run(["--build", path.to_s, "--tiered"] + flags + links, output, error) }
-        return status unless status == 0
-        launch(path, library, args)
-      ensure
-        tier1.terminate unless tier1.terminated?
-        tier1.wait
-      end
-    end
-
-    # The tier-0 build of *what*, which the block runs.
-    private def compiling(what : String, & : IO, IO -> Int32) : Int32
-      summary = "Compiled #{what}; its optimized build goes on in the background"
-      Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
-        yield output, error
-      end.tap { |status| finished(status) }
-    end
-
-    # Experimental (compiler docs/experiments/fast-run): `build_and_run` with
-    # one compiler run before the program starts. The tier-0 build finds the
-    # packages it reaches itself, and tier 1 is built once tier 0 is done, so
-    # the two do not compete for the processor. The compiler is asked which
-    # packages are reached beforehand only when the C archives a package names
-    # are not known to be in the cache, so none is downloaded that no package
-    # the build reaches needs.
-    private def build_at_once(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
       started = Time.utc
       File.delete?(KeptBuild.path(path))
       if archives = @archives.ready(flags, Target::HOST, compiler)
@@ -339,14 +315,17 @@ module Zane::Commands
       end
       Dir.mkdir_p(path.parent)
       tier_library(path)
-      status = compiling(what) do |output, error|
+      summary = "Compiled #{what}; its optimized build starts in the background"
+      status = Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
         status, flags = build_choosing_objects(flags, path, g, output, error, started)
         status
       end
+      finished(status)
       status == 0 ? launch_beside_tier1(path, flags, args) : status
     end
 
-    # Runs the program at *path* while tier 1 of *flags* is built.
+    # Runs the program at *path* with *args* while tier 1 of *flags* is
+    # built. A tier-1 build still going when the program ends is stopped.
     private def launch_beside_tier1(path : Path, flags : Array(String), args : Array(String)) : Int32
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
@@ -365,14 +344,15 @@ module Zane::Commands
         input: Process::Redirect::Inherit, output: @output, error: @error)
     end
 
-    # Experimental (compiler docs/experiments/fast-run): runs the program that
-    # an earlier `zane run` left at *path* with *args*, or returns nil when
-    # something it was built from has changed. Its tier 1 is the earlier
-    # run's, and is built in the background when that run ended before it
-    # was done.
+    # Runs the program that an earlier `run` or `test` left at *path* with
+    # *args*, or returns nil when something it was built from has changed
+    # (`KeptBuild`). Its tier 1 is the earlier command's, and is built in the
+    # background when that command ended before it was done. What the build
+    # warned of is shown again.
     private def run_unchanged(path : Path, args : Array(String)) : Int32?
-      return unless Compiler.fast_run?
       return unless kept = KeptBuild.unchanged(path, kept_key)
+      diagnostics << kept.warnings
+      diagnostics.flush
       library = library_beside(path)
       return launch(path, library, args) if File.exists?(library)
       launch_beside_tier1(path, kept.flags, args)
@@ -394,16 +374,27 @@ module Zane::Commands
       inputs, reached = Path["#{file}.inputs"], Path["#{file}.reached"]
       narrowed = flags
       args = ["--build", path.to_s, "--tiered"] + flags + ["--link-after", file.to_s, "--inputs", inputs.to_s]
-      status = compiler.run_linking_after(file, args, output, error) do
+      said = IO::Memory.new
+      status = compiler.run_linking_after(file, args, output, said) do
         packages = File.read_lines(reached).reject(&.empty?).to_set
         id = Compiler.values(flags, "--package").first.partition('=')[0]
         narrowed = import_limited(Reached.only(flags, packages), id, id.rpartition('.')[2])
         places = file if g.compiled_for_build?(Target::HOST, compiler, packages)
-        g.link_flags(Target::HOST, compiler, packages, hashes: false, write_backs: places, arguments: @build_arguments)
-          .each_slice(2).map(&.[1]).to_a
+        links = Progress.current.during do
+          g.link_flags(Target::HOST, compiler, packages, hashes: false, write_backs: places, arguments: @build_arguments)
+        end
+        links.each_slice(2).map(&.[1]).to_a
       end
+      text = said.to_s
+      if status != 0 && text.starts_with?("usage: zanec") && !text.includes?("--link-after")
+        raise UserError.new("the compiler at #{compiler.path} is too old for this `zane` to run a program with; " \
+                            "`zane toolchain update` moves the project to the newest compiler release")
+      end
+      error << text
       if status == 0 && File.exists?(inputs)
-        KeptBuild.keep(path, kept_key, narrowed, File.read_lines(inputs), workspace.root, started)
+        warnings = String.build { |all| Commands.report(g, all); all << text }
+        roots = [workspace.root] + g.path_roots
+        KeptBuild.keep(path, kept_key, narrowed, warnings, File.read_lines(inputs) + [compiler.path], roots, started)
       end
       {status, narrowed}
     ensure
@@ -606,7 +597,8 @@ module Zane::Commands
 
   # `zane run [PROGRAM] [--build-argument A ...] [-- ARGS]` (§2.4): builds a program for the host
   # and runs it with *ARGS*, starting it as soon as the faster build is
-  # made (`build_and_run`), and exits with its status. It builds into
+  # made (`build_and_run`), or at once when nothing it is built from has
+  # changed (`run_unchanged`), and exits with its status. It builds into
   # `out/run/`, so it never replaces the programs `zane build` made.
   class Run < ProjectCommand
     @program_args = [] of String
@@ -640,7 +632,9 @@ module Zane::Commands
         raise UserError.new("the project has #{chosen.size} programs, #{chosen.map(&.name).join(", ")}; name the one to run")
       end
       program = chosen.first
-      build_and_run("bin/#{program.name}/", program_build(program), graph, output_in("run", program.name, nil), @program_args)
+      path = output_in("run", program.name, nil)
+      run_unchanged(path, @program_args) ||
+        build_and_run("bin/#{program.name}/", program_build(program), graph, path, @program_args)
     end
 
     # The packages the command could run: the package named, or every package of
@@ -703,7 +697,9 @@ module Zane::Commands
     end
 
     private def run_test(test : Layout::Test) : Int32
-      build_and_run("test/#{test.label}/", test_build(test), test_graph, output_in("test", test.label.tr("/", "."), nil), @program_args)
+      path = output_in("test", test.label.tr("/", "."), nil)
+      run_unchanged(path, @program_args) ||
+        build_and_run("test/#{test.label}/", test_build(test), test_graph, path, @program_args)
     end
 
     private def count(n : Int32) : String

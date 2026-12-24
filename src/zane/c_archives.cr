@@ -1,5 +1,4 @@
-require "digest/sha256"
-require "json"
+require "./answers"
 require "./archive"
 require "./cache"
 require "./compiler"
@@ -27,7 +26,7 @@ module Zane
     # The archives this command gave the compiler.
     @used = Set(String).new
 
-    def initialize(@dir : Path = Home.archives)
+    def initialize(@dir : Path = Home.archives, @answers : Answers = Answers.new)
     end
 
     # Downloads each archive that the packages of a build's *flags* need for
@@ -40,6 +39,7 @@ module Zane
     def flags(flags : Array(String), target : String, strict : Bool = false, & : -> Compiler) : Array(String)
       packages = packages(flags)
       return [] of String if packages.empty?
+      ready(flags, target, yield).try { |ready| return ready }
       unlisted = packages.reject { |_, dir| @listed.includes?({dir, target}) }
       unless unlisted.empty?
         if list = list(unlisted, target, yield, strict)
@@ -51,42 +51,26 @@ module Zane
       ["--archives", @dir.to_s]
     end
 
-    # Experimental (compiler docs/experiments/fast-run): what `flags` returns,
-    # when an earlier command listed the archives of every package of *flags*
-    # that names one, as its `c.coda` stands, and the cache holds them all; nil
-    # otherwise. No compiler runs.
+    # What `flags` returns, when an earlier command listed the archives of
+    # every package of *flags* that names one, as its `c.coda` stands, and the
+    # cache holds them all; nil otherwise. No compiler runs.
     def ready(flags : Array(String), target : String, compiler : Compiler) : Array(String)?
       packages = packages(flags)
       return [] of String if packages.empty?
-      hashes = packages.flat_map { |_, dir| kept(dir, target, compiler) || return }
+      hashes = packages.flat_map do |_, dir|
+        answer = @answers.find("archives", dir, target, compiler, File.read(Path[dir] / "c.coda"))
+        answer ? answer.split : return
+      end
       return unless hashes.all? { |sha256| File.file?(@dir / sha256) }
       hashes.each { |sha256| @used << sha256 }
       ["--archives", @dir.to_s]
     end
 
-    # The SHA-256 of each archive the package in *dir* was found to need.
-    private def kept(dir : String, target : String, compiler : Compiler) : Array(String)?
-      File.read(kept_path(dir, target, compiler)).split
-    rescue File::Error
-      nil
-    end
-
-    private def kept_path(dir : String, target : String, compiler : Compiler) : Path
-      info = File.info(compiler.path)
-      text = {compiler.path, info.size, info.modification_time.to_unix_ns.to_s, target, File.read(Path[dir] / "c.coda")}.to_json
-      @dir / "lists" / Digest::SHA256.hexdigest(text)
-    end
-
     private def keep(packages : Hash(String, String), target : String, compiler : Compiler, list : Array({String, String, String})) : Nil
-      return unless Compiler.fast_run?
       packages.each do |id, dir|
-        path = kept_path(dir, target, compiler)
-        Dir.mkdir_p(path.parent)
-        File.write("#{path}.new", list.select { |_, _, of| of == id }.map(&.[0]).join('\n'))
-        File.rename("#{path}.new", path)
+        answer = list.select { |_, _, of| of == id }.map(&.[0]).join('\n')
+        @answers.keep("archives", dir, target, compiler, File.read(Path[dir] / "c.coda"), answer)
       end
-    rescue File::Error
-      # The next command asks the compiler again.
     end
 
     # Removes each archive this command gave the compiler whose bytes no
