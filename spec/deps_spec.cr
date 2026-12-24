@@ -239,6 +239,13 @@ private def toolchain_update(registry : Registry, project : Path, tag : String) 
   {status, output.to_s, error.to_s}
 end
 
+# Pins *project*'s compiler to the release *tag* and, when given, *commit*.
+private def pin_compiler(project : Path, tag : String, commit : String? = nil) : Nil
+  manifest, lock = project / "zane.coda", project / "zane-lock.coda"
+  File.write(manifest, File.read(manifest).sub(/^zane-version [^\n]*/, "zane-version #{tag}"))
+  commit.try { |c| File.write(lock, File.read(lock).sub(/^zane-commit [^\n]*/, "zane-commit #{c}")) }
+end
+
 private def entry(name : String, tag : String) : Path
   Zane::Home.packages / "example.com" / name / tag
 end
@@ -493,6 +500,75 @@ describe Zane::Commands::Add do
       File.read(entry("math", "v1.0") / "build" / "#{Zane::Target::HOST}.coda").should contain "arguments"
       zane(["build", "--build-argument", "a"], project)[0].should eq 0
       File.read_lines(log).count(&.starts_with?("--no-root --object")).should eq 1
+    end
+  end
+
+  it "compiles a release from source when another compiler of major 0 built its prebuilt objects, and links them once the project has that compiler" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0", zane_version: "v0.1")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      host = Zane::Target::HOST
+      {
+        {"v0.2", "0123456789abcdef0123456789abcdef01234567", "compiler v0.1, and the project is built by v0.2"},
+        {"v0.1", "fedcba9876543210fedcba9876543210fedcba98", "compiler v0.1 (commit 0123456789ab), and the project is built by v0.1 (commit fedcba987654)"},
+      }.each do |tag, commit, named|
+        pin_compiler(project, tag, commit)
+        File.delete?(log)
+        status, lines = zane_on_terminal(["build"], project)
+        status.should eq 0
+        note = "#{Zane::Progress::DONE} math v1.0's prebuilt objects for #{host} were built by #{named}, so it is compiled from source"
+        lines.count(note).should eq 1
+        run = File.read_lines(log)
+        run.none?(&.starts_with?("--rewrite")).should be_true
+        run.count(&.starts_with?("--no-root --object")).should eq 1
+        run.last.should contain "--link #{entry("math", "v1.0") / "build-from-source" / for_program / "package.o"}"
+      end
+      registry.fetched.should be_empty
+
+      # An abbreviated commit names the same compiler.
+      pin_compiler(project, "v0.1", "0123456789ab")
+      File.delete(log)
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.size.should eq 1
+      File.read_lines(log).none?(&.starts_with?("--no-root --object")).should be_true
+      File.read_lines(log).last.should contain "--link #{entry("math", "v1.0") / "build" / host / "math.o"}"
+
+      # The cache holds those objects now, but another compiler links none.
+      pin_compiler(project, "v0.2")
+      zane(["run"], project)[0].should eq 0
+      File.read_lines(log).select(&.starts_with?("--build")).last.should_not contain "#{entry("math", "v1.0") / "build" / host}"
+    end
+  end
+
+  it "compiles from source only the releases of the graph that another compiler built" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0", zane_version: "v0.0")
+      registry.publish("shapes", "v2.0", deps: [{"math", "v1.0"}])
+      zane(["add", registry.url("shapes")], project)[0].should eq 0
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.should eq ["https://downloads.example.com/shapes-v2.0.tar.gz"]
+      last = File.read_lines(log).last
+      last.should contain "--link #{entry("math", "v1.0") / "build-from-source"}"
+      last.should contain "--link #{entry("shapes", "v2.0") / "build" / Zane::Target::HOST / "shapes.o"}"
+    end
+  end
+
+  it "links a release's objects built by an earlier compiler of the project's major from major 1 on" do
+    with_registry do |registry, project, log|
+      registry.publish("math", "v1.0", zane_version: "v1.0")
+      pin_compiler(project, "v1.1", "fedcba9876543210fedcba9876543210fedcba98")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["build"], project)[0].should eq 0
+      registry.fetched.size.should eq 1
+      File.read_lines(log).none?(&.starts_with?("--no-root --object")).should be_true
+    end
+  end
+
+  it "refuses a release with no objects for the target, whichever compiler built it" do
+    with_registry do |registry, project|
+      registry.publish("math", "v1.0", zane_version: "v0.0", target: "riscv64-linux-gnu")
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      expect_raises(Zane::UserError, "has no prebuilt objects for #{Zane::Target::HOST}") { zane(["build"], project) }
     end
   end
 
@@ -958,7 +1034,8 @@ describe "the progress display" do
 
   it "checks a kept archive again before rewriting its objects for another compiler pin" do
     with_registry do |registry, project, _|
-      registry.publish("math", "v1.0")
+      registry.publish("math", "v1.0", zane_version: "v1.0")
+      pin_compiler(project, "v1.1")
       zane(["add", registry.url("math")], project)[0].should eq 0
       zane(["fetch"], project)[0].should eq 0
       lock = project / "zane-lock.coda"
@@ -1066,7 +1143,8 @@ describe Zane::Commands::Fetch do
 
   it "rewrites again for another compiler pin, from the archive it kept" do
     with_registry do |registry, project, log|
-      registry.publish("math", "v1.0")
+      registry.publish("math", "v1.0", zane_version: "v1.0")
+      pin_compiler(project, "v1.1")
       zane(["add", registry.url("math")], project)[0].should eq 0
       zane(["fetch"], project)[0].should eq 0
       lock = project / "zane-lock.coda"

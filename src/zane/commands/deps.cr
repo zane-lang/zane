@@ -132,11 +132,6 @@ module Zane::Commands
       end
       {tag, commit}
     end
-
-    # Whether two commit hashes, either of them abbreviated, are one commit.
-    private def same_commit?(a : String, b : String) : Bool
-      a.starts_with?(b) || b.starts_with?(a)
-    end
   end
 
   # `zane add <url> [tag] [--as key] [--from-source] [--test]` (§3): pins a
@@ -300,7 +295,7 @@ module Zane::Commands
         tags = list_tags(url)
         tag, commit = pin(tags, url, @args[1]? || newest(tags, url))
         if tag == dep.version
-          next if same_commit?(commit, locked.commit)
+          next if Git.same_commit?(commit, locked.commit)
           check_tag_move(dep, url, commit, locked)
         end
         updated = dep.copy_with(version: tag)

@@ -1,3 +1,4 @@
+require "../git"
 require "../toolchain"
 require "../progress"
 require "./deps"
@@ -55,7 +56,7 @@ module Zane::Commands
           vet: ->(r : CompilerRelease) { check_tag_move(r, locked) if r.tag == current; nil },
           progress: progress)
       end
-      if release.tag == current && same_commit?(release.commit, locked)
+      if release.tag == current && Git.same_commit?(release.commit, locked)
         @output.puts "The project is already built by #{current}, which is installed; nothing changed."
         return 0
       end
@@ -85,7 +86,7 @@ module Zane::Commands
     # moved, which `zane` accepts only with `--accept-tag-move` (spec
     # dependencies.md §4, §14).
     private def check_tag_move(release : CompilerRelease, locked : String) : Nil
-      return if @accept_tag_move || same_commit?(release.commit, locked)
+      return if @accept_tag_move || Git.same_commit?(release.commit, locked)
       raise UserError.new("security error: #{CompilerRelease::URL} tag #{release.tag} is commit #{release.commit}, " \
                           "but the lock file pins #{locked}. The tag has moved; to trust the new commit, run " \
                           "`zane toolchain update #{release.tag} --accept-tag-move`")

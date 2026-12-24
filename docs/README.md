@@ -8,6 +8,10 @@ To learn to use `zane`, start with the [Learn pages](https://github.com/zane-lan
 
 - [`design/cli.md`](design/cli.md): every command, the parts of the [specification](https://github.com/zane-lang/spec/blob/main/spec/README.md) each one carries out, and what `zane` needs from the compiler.
 
+## Releasing a project
+
+- [`project-releases.md`](project-releases.md): the GitHub Actions workflows that release a Zane library or program.
+
 ## Maintainers
 
 - [`releasing.md`](releasing.md): how a `zane` release is published, and how the installers work.

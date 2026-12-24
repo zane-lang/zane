@@ -165,6 +165,10 @@ library's current code, and your CI can check it before each release.
 `zane new` replaces the path, the version and the locked commit with those of
 the release it takes the template from.
 
+To release your library with prebuilt objects, or your program for each system,
+call one of the GitHub Actions workflows that
+[`docs/project-releases.md`](docs/project-releases.md) describes.
+
 ## Everyday commands
 
 | Command | Effect |
@@ -178,6 +182,7 @@ the release it takes the template from.
 | `zane update [key [tag]]` | Move dependencies to a newer tag |
 | `zane remove <key>` | Drop a dependency |
 | `zane tree` | Show what the project depends on |
+| `zane pack` | Build a library's objects and pack them into the archive a release publishes for other projects to link ([`cli.md`](docs/design/cli.md) §4.3) |
 | `zane lsp` | Run the language server an editor starts for Zane files |
 | `zane toolchain install [version]` | Install a compiler |
 | `zane toolchain update [version]` | Move the project to another compiler |

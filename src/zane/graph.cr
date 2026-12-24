@@ -4,6 +4,7 @@ require "./cache"
 require "./compiler"
 require "./compiler_release"
 require "./errors"
+require "./git"
 require "./home"
 require "./layout"
 require "./manifest"
@@ -366,9 +367,9 @@ module Zane
     end
 
     # Whether `objects` compiles a dependency for the program or plugin it links into,
-    # for *target*: one comes from source or a path, or is a release whose
-    # prebuilt objects read the build's arguments, or that a plugin links,
-    # *library*, and no remapping moves what its object names. *packages* are
+    # for *target*: one comes from source or a path, or is a release that has
+    # no prebuilt objects the project can link (`prebuilt`), or that a plugin
+    # links, *library*, and no remapping moves what its object names. *packages* are
     # those the build reaches.
     def compiled_for_build?(target : String, compiler : Compiler, packages : Set(String), library : Bool = false) : Bool
       @chosen.empty? && linked.any? do |p|
@@ -382,16 +383,46 @@ module Zane
     end
 
     # *package*'s prebuilt objects for *target*, fetched once, or nil when
-    # they read the arguments of the build that made them, which the
-    # progress display notes once.
+    # another compiler than the project's built them and the project cannot
+    # link its objects (`links_objects_of?`), or when they read the arguments
+    # of the build that made them. The package is then compiled from source,
+    # which the progress display notes once. A release that publishes no
+    # objects for *target* is refused whichever compiler built it, so a
+    # compiler pin that differs never hides that.
     private def prebuilt(package : Package, target : String, compiler : Compiler) : {Array(Path), Bool}?
       @prebuilt.fetch({package.node, target}) do
-        found = package.entry.not_nil!.objects(package.commit, target, compiler, @workspace.toolchain)
+        entry = package.entry.not_nil!
+        entry.artifact(package.layout.root, target)
+        found = nil
+        if links_objects_of?(package)
+          found = entry.objects(package.commit, target, compiler, @workspace.toolchain)
+          reason = "read the arguments of the build that made them"
+        else
+          built, project = package.manifest.toolchain, @workspace.toolchain
+          same_tag = built[0] == project[0]
+          named = {built, project}.map { |tag, commit| same_tag ? "#{tag} (commit #{commit[0, 12]})" : tag }
+          reason = "were built by compiler #{named[0]}, and the project is built by #{named[1]}"
+        end
         unless found
-          Progress.current.note("#{package.key} #{package.tag}'s prebuilt objects for #{target} read the arguments of the build that made them, so it is compiled from source")
+          Progress.current.note("#{package.key} #{package.tag}'s prebuilt objects for #{target} #{reason}, so it is compiled from source")
         end
         @prebuilt[{package.node, target}] = found
       end
+    end
+
+    # Whether the project's compiler links the prebuilt objects of *package*,
+    # which the compiler its own manifest and lock file pin built. A compiler
+    # links the objects of an earlier one of its major, but compilers of major
+    # `0` make no such promise (spec dependencies.md §14), and a program that
+    # links the objects of another one may fail with no error from the
+    # linker. So at major `0` both have to pin one compiler, by tag and commit.
+    # `check_compilers` has refused a package of another major, or one that
+    # needs a newer compiler.
+    private def links_objects_of?(package : Package) : Bool
+      tag, commit = @workspace.toolchain
+      return true unless CompilerRelease.version(tag).not_nil![0] == 0
+      built_tag, built_commit = package.manifest.toolchain
+      built_tag == tag && Git.same_commit?(built_commit, commit)
     end
 
     # The compiler's flags for *target*'s objects: `--link` for each, and,
@@ -437,7 +468,8 @@ module Zane
     # §8.4), and its `comptime` calls may read them. A cached object whose
     # calls read them is reused only for the same arguments, and a release
     # whose prebuilt objects read them, which are the publisher's, is
-    # compiled from source instead. The compiler's marker of such a read is
+    # compiled from source instead. So is a release whose objects another
+    # compiler built (`links_objects_of?`). The compiler's marker of such a read is
     # not among the objects returned.
     #
     # *packages* are those the build reaches, as `--package` names them. A

@@ -57,10 +57,11 @@ git("add", "-A", dir: STD_DIR)
 git("commit", "-q", "-m", "first", dir: STD_DIR)
 git("tag", "v0.9", dir: STD_DIR)
 write_template(STD_DIR, "app", {
-  ".gitignore"       => "*.log\n",
-  "README.md"        => "# app\n",
-  "bin/app/main.zn"  => "package app;\n\nimport std.core$;\n",
-  "bin/app/parts.zn" => "package app;\n",
+  ".gitignore"                    => "*.log\n",
+  ".github/workflows/release.yml" => "name: Release\n",
+  "README.md"                     => "# app\n",
+  "bin/app/main.zn"               => "package app;\n\nimport std.core$;\n",
+  "bin/app/parts.zn"              => "package app;\n",
 })
 write_template(STD_DIR, "lib", {
   "lib/lib/lib.zn"   => "package lib;\n\nimport std.core$;\n",
@@ -394,6 +395,23 @@ describe Zane::Commands::New do
         new_project([(tmp / "b").to_s, "--template", "app", "--zane-version", "v0.0"])
       end
       File.exists?(tmp / "b").should be_false
+    end
+  end
+
+  it "copies the template's .github/, and keeps a workflow the repository already has" do
+    with_tmp do |tmp|
+      new_project([(tmp / "a").to_s, "--template", "app", "--no-git"])
+      File.read(tmp / "a" / ".github" / "workflows" / "release.yml").should eq "name: Release\n"
+      Dir.mkdir_p(tmp / "b" / ".github" / "workflows")
+      File.write(tmp / "b" / ".github" / "workflows" / "ci.yml", "name: CI\n")
+      new_project([(tmp / "b").to_s, "--template", "app", "--no-git"])
+      Dir.children(tmp / "b" / ".github" / "workflows").sort.should eq ["ci.yml", "release.yml"]
+      File.write(tmp / "b" / ".github" / "workflows" / "release.yml", "name: Mine\n")
+      Dir.mkdir(tmp / "c")
+      File.rename(tmp / "b" / ".github", tmp / "c" / ".github")
+      output = new_project([(tmp / "c").to_s, "--template", "app", "--no-git"])
+      output.should contain "The template also has .github/workflows/release.yml, which the directory already held; yours was kept."
+      File.read(tmp / "c" / ".github" / "workflows" / "release.yml").should eq "name: Mine\n"
     end
   end
 

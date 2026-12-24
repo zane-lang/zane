@@ -131,6 +131,60 @@ module Zane
       FileUtils.rm_rf(partial) if partial_created && partial && Dir.exists?(partial)
     end
 
+    # Packs the files of the directory *dir*, which holds no directories, into
+    # the gzip-compressed tar archive *path*, under `build/`, as `extract`
+    # reads them (§3.1). The archive holds no owner and no time, and its files
+    # are sorted by name, so equal files give equal bytes.
+    def self.pack(dir : Path, path : Path) : Nil
+      File.open(path, "wb") do |file|
+        Compress::Gzip::Writer.open(file) do |gzip|
+          gzip.header.modification_time = Time.unix(0)
+          write_entry(gzip, "build/", '5', 0_i64)
+          Dir.children(dir).sort!.each do |name|
+            info = File.info(dir / name, follow_symlinks: false)
+            raise UserError.new("#{dir / name} is not a regular file, which is all an archive holds") unless info.file?
+            write_entry(gzip, "build/#{name}", '0', info.size)
+            copied = File.open(dir / name, "rb") { |source| IO.copy(source, gzip) }
+            raise UserError.new("#{dir / name} changed while it was packed") unless copied == info.size
+            gzip.write(Bytes.new((-copied % 512).to_i))
+          end
+          gzip.write(Bytes.new(1024))
+        end
+      end
+    end
+
+    # Writes the tar header of an entry of *size* bytes. The path of an entry
+    # whose name is too long for the header goes in a pax header before it.
+    private def self.write_entry(io : IO, name : String, type : Char, size : Int64) : Nil
+      if name.bytesize > 100
+        record = " path=#{name}\n"
+        length = record.bytesize
+        # The length counts its own digits.
+        while length != (counted = record.bytesize + length.to_s.size)
+          length = counted
+        end
+        data = "#{length}#{record}"
+        write_entry(io, "pax", 'x', data.bytesize.to_i64)
+        io.write(data.to_slice)
+        io.write(Bytes.new((-data.bytesize % 512).to_i))
+        name = name.byte_slice(0, 100).scrub("_")
+      end
+      header = Bytes.new(512)
+      put = ->(at : Int32, text : String) { text.to_slice.copy_to(header[at, text.bytesize]) }
+      put.call(0, name.byte_slice(0, 100))
+      put.call(100, type == '5' ? "0000755" : "0000644")
+      put.call(108, "0000000")
+      put.call(116, "0000000")
+      put.call(124, size.to_s(8).rjust(11, '0'))
+      put.call(136, "0" * 11)
+      header[156] = type.ord.to_u8
+      put.call(257, "ustar")
+      put.call(263, "00")
+      put.call(148, " " * 8)
+      put.call(148, header.sum(0, &.to_i).to_s(8).rjust(6, '0') + "\0 ")
+      io.write(header)
+    end
+
     # Reads through *io*, passing *count* the number of bytes each read returned.
     private class Counting < IO
       def initialize(@io : IO, @count : Int32 -> Nil)
