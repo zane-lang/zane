@@ -105,6 +105,10 @@ module Zane::Commands
     # its files, or was released before `--root-kind`, and that build reports
     # any error.
     private def plugin?(program : Layout::Program) : Bool
+      # Experimental (compiler docs/experiments/fast-run): a package that
+      # writes a `main` is taken for a program without asking the compiler; if
+      # it only names one, as in a comment, its build reports what is missing.
+      return false if Compiler.fast_run? && Dir.glob(program.dir / "*.zn").any? { |f| File.read(f).matches?(/^\S.* main\(/m) }
       @plugins.put_if_absent(program) do
         file = File.tempname("zane-root-kind", ".txt")
         begin
@@ -287,26 +291,66 @@ module Zane::Commands
     # beside it into a library tier 0 loads once it is there. A tier-1 build
     # still going when the program ends is stopped.
     private def build_and_run(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
-      started = Time.utc
-      kept = Compiler.fast_run? ? KeptBuild.path(path) : nil
-      kept.try { |f| File.delete?(f) }
+      return build_at_once(what, flags, g, path, args) if Compiler.fast_run?
       flags = narrow(flags)
       status = check_unlisted(what, flags)
       return status unless status == 0
       Dir.mkdir_p(path.parent)
       compiler = self.compiler
       flags = with_archives(flags)
-      fast = Compiler.fast_run?
-      links = fast ? [] of String : with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
+      links = with_write_backs(flags, path, g, Target::HOST) { |places| g.link_flags(Target::HOST, compiler, Reached.packages(flags), hashes: false, write_backs: places, arguments: @build_arguments) }
       library = tier_library(path)
       tier1 = compiler.start(["--tier-up", library.to_s] + flags)
       begin
-        summary = "Compiled #{what}; its optimized build goes on in the background"
-        status = Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
-          build = ["--build", path.to_s, "--tiered"] + flags
-          fast ? build_choosing_objects(build, flags, path, g, output, error, started) : compiler.run(build + links, output, error)
-        end.tap { |status| finished(status) }
+        status = compiling(what) { |output, error| compiler.run(["--build", path.to_s, "--tiered"] + flags + links, output, error) }
         return status unless status == 0
+        launch(path, library, args)
+      ensure
+        tier1.terminate unless tier1.terminated?
+        tier1.wait
+      end
+    end
+
+    # The tier-0 build of *what*, which the block runs.
+    private def compiling(what : String, & : IO, IO -> Int32) : Int32
+      summary = "Compiled #{what}; its optimized build goes on in the background"
+      Progress.current.run("Compiling #{what}", summary, @output, diagnostics) do |output, error|
+        yield output, error
+      end.tap { |status| finished(status) }
+    end
+
+    # Experimental (compiler docs/experiments/fast-run): `build_and_run` with
+    # one compiler run before the program starts. The tier-0 build finds the
+    # packages it reaches itself, and tier 1 is built once tier 0 is done, so
+    # the two do not compete for the processor. The compiler is asked which
+    # packages are reached beforehand only when the C archives a package names
+    # are not known to be in the cache, so none is downloaded that no package
+    # the build reaches needs.
+    private def build_at_once(what : String, flags : Array(String), g : Graph, path : Path, args : Array(String)) : Int32
+      started = Time.utc
+      File.delete?(KeptBuild.path(path))
+      if archives = @archives.ready(flags, Target::HOST, compiler)
+        flags += archives
+      else
+        flags = narrow(flags)
+        status = check_unlisted(what, flags)
+        return status unless status == 0
+        flags = with_archives(flags)
+      end
+      Dir.mkdir_p(path.parent)
+      tier_library(path)
+      status = compiling(what) do |output, error|
+        status, flags = build_choosing_objects(flags, path, g, output, error, started)
+        status
+      end
+      status == 0 ? launch_beside_tier1(path, flags, args) : status
+    end
+
+    # Runs the program at *path* while tier 1 of *flags* is built.
+    private def launch_beside_tier1(path : Path, flags : Array(String), args : Array(String)) : Int32
+      library = tier_library(path)
+      tier1 = compiler.start(["--tier-up", library.to_s] + flags)
+      begin
         launch(path, library, args)
       ensure
         tier1.terminate unless tier1.terminated?
@@ -331,42 +375,39 @@ module Zane::Commands
       return unless kept = KeptBuild.unchanged(path, kept_key)
       library = library_beside(path)
       return launch(path, library, args) if File.exists?(library)
-      tier1 = compiler.start(["--tier-up", tier_library(path).to_s] + kept.flags)
-      begin
-        launch(path, library, args)
-      ensure
-        tier1.terminate unless tier1.terminated?
-        tier1.wait
-      end
+      launch_beside_tier1(path, kept.flags, args)
     end
 
     private def kept_key : String
       KeptBuild.key(compiler.path, build_argument_flags)
     end
 
-    # Experimental (compiler docs/experiments/fast-run): runs the tier-0
-    # build *args* of *flags* into *path*, which writes the places the
-    # program writes back into once it has checked the program, and picks the
-    # dependencies' objects from them while the build goes on, so the program
-    # is parsed and checked once.
-    private def build_choosing_objects(args : Array(String), flags : Array(String), path : Path, g : Graph, output : IO, error : IO, started : Time) : Int32
+    # Runs the tier-0 build of *flags* into *path*. Once it has checked the
+    # program, it writes the packages the program reaches and the places it
+    # writes back into, and the dependencies' objects are picked from them while
+    # the build goes on. Returns the compiler's exit status and *flags* with
+    # only the packages reached.
+    private def build_choosing_objects(flags : Array(String), path : Path, g : Graph, output : IO, error : IO, started : Time) : {Int32, Array(String)}
       dir = workspace.out_dir / "write-backs"
       Dir.mkdir_p(dir)
       file = dir / "#{path.parent.basename}-#{path.basename}-#{Random::Secure.hex(8)}"
-      inputs = Path["#{file}.inputs"]
-      status = compiler.run_linking_after(file, args + ["--link-after", file.to_s, "--inputs", inputs.to_s], output, error) do
-        packages = Reached.packages(flags)
+      inputs, reached = Path["#{file}.inputs"], Path["#{file}.reached"]
+      narrowed = flags
+      args = ["--build", path.to_s, "--tiered"] + flags + ["--link-after", file.to_s, "--inputs", inputs.to_s]
+      status = compiler.run_linking_after(file, args, output, error) do
+        packages = File.read_lines(reached).reject(&.empty?).to_set
+        id = Compiler.values(flags, "--package").first.partition('=')[0]
+        narrowed = import_limited(Reached.only(flags, packages), id, id.rpartition('.')[2])
         places = file if g.compiled_for_build?(Target::HOST, compiler, packages)
         g.link_flags(Target::HOST, compiler, packages, hashes: false, write_backs: places, arguments: @build_arguments)
           .each_slice(2).map(&.[1]).to_a
       end
       if status == 0 && File.exists?(inputs)
-        KeptBuild.keep(path, kept_key, flags, File.read_lines(inputs), workspace.root, started)
+        KeptBuild.keep(path, kept_key, narrowed, File.read_lines(inputs), workspace.root, started)
       end
-      status
+      {status, narrowed}
     ensure
-      File.delete?(file) if file
-      File.delete?(inputs) if inputs
+      {file, inputs, reached}.each { |f| File.delete?(f) if f }
     end
 
     # Yields the file of the places the program *flags* builds for *target*
