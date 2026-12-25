@@ -305,8 +305,14 @@ and shows the warnings of the build again. A record beside the program,
 - the manifest, the lock file and every Zane source of the project and of each
   path dependency, in the same way, and the names in each directory that holds a
   source or a package, but hidden ones;
-- the compiler's path, the build's arguments, `zane`'s own version, and the
-  `ZANE_*` and `ZIG` variables.
+- the project's directory, the compiler's path, the build's arguments, `zane`'s
+  own version, and the `ZANE_*` and `ZIG` variables.
+
+The record names each file by its absolute path, so it holds only for the
+project directory it was written in. After a project is copied or moved, its
+`out/` included, the next run builds again. A run that reaches the project by
+another path, such as through a symbolic link, also builds again when the shell
+sets `$PWD` to that path.
 
 When a source was modified after the build started, or just before it, `zane`
 writes no record, since the build may have read the file before the change. The record does not

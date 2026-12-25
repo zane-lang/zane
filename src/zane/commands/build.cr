@@ -372,7 +372,7 @@ module Zane::Commands
     end
 
     private def kept_key : String
-      KeptBuild.key(compiler.path, build_argument_flags)
+      KeptBuild.key(workspace.root, compiler.path, build_argument_flags)
     end
 
     # Runs the tier-0 build of *flags* into *path*. Once it has checked the

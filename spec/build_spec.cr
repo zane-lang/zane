@@ -757,6 +757,38 @@ describe Zane::Commands do
     end
   end
 
+  it "builds a copy of a project made with its out/ rather than run the original's program" do
+    with_project({"bin/demo/main.zn" => "package demo;\n", "test/math/main.zn" => "package test;\n"}) do |root, log|
+      # Each program waits for its tier 1, so a later run has none to build.
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      backdate(root)
+      commands = {Zane::Commands::Run, Zane::Commands::Test}
+      commands.each { |command| zane(command, [] of String, root)[0].should eq 0 }
+      copy = Path["#{root}-copy"]
+      begin
+        FileUtils.cp_r(root, copy)
+        File.write(copy / "bin" / "demo" / "main.zn", "package demo;\n\n")
+        File.write(copy / "test" / "math" / "main.zn", "package test;\n\n")
+        backdate(copy)
+        commands.each do |command|
+          File.delete?(log)
+          zane(command, [] of String, copy)[0].should eq 0
+          built(log).join.should contain((copy / "out").to_s)
+        end
+        # The copy has its own record, and the original keeps its.
+        {copy, root}.each do |dir|
+          commands.each do |command|
+            File.delete?(log)
+            zane(command, [] of String, dir)[0].should eq 0
+            logged(log).should be_empty
+          end
+        end
+      ensure
+        FileUtils.rm_rf(copy)
+      end
+    end
+  end
+
   it "runs no program after a failed build of one that ran before" do
     with_project do |root, log|
       backdate(root)
