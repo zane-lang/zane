@@ -759,6 +759,8 @@ describe Zane::Commands do
 
   it "builds a copy of a project made with its out/ rather than run the original's program" do
     with_project({"bin/demo/main.zn" => "package demo;\n", "test/math/main.zn" => "package test;\n"}) do |root, log|
+      # Each program waits for its tier 1, so a later run has none to build.
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
       backdate(root)
       commands = {Zane::Commands::Run, Zane::Commands::Test}
       commands.each { |command| zane(command, [] of String, root)[0].should eq 0 }
