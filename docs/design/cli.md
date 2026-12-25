@@ -310,8 +310,9 @@ and shows the warnings of the build again. A record beside the program,
 
 The record names each file by its absolute path, so it holds only for the
 project directory it was written in. After a project is copied or moved, its
-`out/` included, the next run builds again, as does a run that reaches the
-project by another path, such as through a symbolic link.
+`out/` included, the next run builds again. A run that reaches the project by
+another path, such as through a symbolic link, also builds again when the shell
+sets `$PWD` to that path.
 
 When a source was modified after the build started, or just before it, `zane`
 writes no record, since the build may have read the file before the change. The record does not
