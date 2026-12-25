@@ -37,7 +37,8 @@ module Zane
       end
     end
 
-    # What the build was asked for: the project's setting outside its files.
+    # The project the build is of, and what it was asked for: its setting
+    # outside its files.
     getter key : String
     # The flags of the build, which tier 1 is built with.
     getter flags : Array(String)
@@ -50,10 +51,16 @@ module Zane
     def initialize(@key, @flags, @warnings, @files, @directories)
     end
 
-    # The key of a build by *compiler* with *arguments*, the build's own.
-    def self.key(compiler : String, arguments : Array(String)) : String
+    # The key of a build of the project at *root* by *compiler* with
+    # *arguments*, the build's own.
+    #
+    # A record names its files by absolute path, so one copied with its project
+    # would check the original's files: *root* keeps it to the directory it was
+    # written for. *root* is as the user reached it, symbolic links and all,
+    # which is how the recorded paths are spelled.
+    def self.key(root : Path, compiler : String, arguments : Array(String)) : String
       switches = ENV.to_h.select { |name, _| name.starts_with?("ZANE_") || name == "ZIG" }.to_a.sort!
-      SHA256.hexdigest({compiler, arguments, switches, VERSION}.to_json)
+      SHA256.hexdigest({root.to_s, compiler, arguments, switches, VERSION}.to_json)
     end
 
     def self.path(program : Path) : Path
