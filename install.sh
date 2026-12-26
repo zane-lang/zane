@@ -65,8 +65,8 @@ main() {
     staged=
     trap 'rm -rf "$temp_dir"; if [ -n "$staged" ]; then rm -f "$staged"; fi' 0
     trap 'exit 1' HUP INT TERM
-    # A release is published before its macOS binary is built, so the latest one
-    # can lack it. The newest release before it that has one is then installed.
+    # A release is published before its macOS binary is built, so the latest
+    # release can lack it. The newest release before it that has one is then installed.
     fetch_checksums "$version" || fail 'cannot download release checksums'
     if [ "$latest" = true ] && ! lists_binary; then
         command -v git >/dev/null 2>&1 \

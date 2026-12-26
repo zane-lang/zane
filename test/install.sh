@@ -107,8 +107,8 @@ expect_failure v0.0
 export ZANE_TEST_OS=Darwin ZANE_TEST_ARCH=arm64
 sh "$root/install.sh" v0.0
 test "$("$ZANE_INSTALL_DIR/zane")" = 'zane v0.0'
-# The latest release has no macOS binary, so the newest one before it that has
-# one is installed, unless a version is named.
+# The latest release has no macOS binary, so the installer takes the newest
+# earlier release that has one, unless a version is named.
 cp "$ZANE_INSTALL_DIR/zane" "$scratch/old"
 export ZANE_TEST_LATEST=v0.11
 : > "$ZANE_TEST_LOG"

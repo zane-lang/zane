@@ -42,7 +42,7 @@ module Zane::Toolchain
   # is installed or the current project pins another version. *vet* receives the
   # release and the commit its tag points to before anything is downloaded,
   # and rejects the release by raising. When the latest release has no archive
-  # for *platform*, the newest older one that has is installed. *progress*
+  # for *platform*, `zane` installs the newest older release that has one. *progress*
   # receives each step as it happens.
   def self.install(tag : String? = nil, dir : Path = Home.toolchains,
                    platform : String = host, vet : (CompilerRelease -> Nil)? = nil,

@@ -23,8 +23,9 @@ runners and a job can wait hours for one:
 - A program is built for macOS on macOS. The workflow adds that archive to the
   published release, and its checksum to `SHA256SUMS`, when the macOS job
   succeeds. Until then, and for good when the job fails, the release has no
-  archive for macOS. **Re-run failed jobs** on the run tries again. A repository
-  with immutable releases refuses the added archive.
+  archive for macOS. To build it again, use
+  **Re-run failed jobs** on the run. GitHub refuses the added archive in a
+  repository with immutable releases.
 
 ## A library
 
@@ -224,7 +225,7 @@ seconds of a run can leave one of these behind:
   after it uploaded every archive. For a program, delete the draft and re-run
   the failed jobs of that run, which keep its tag and commit.
 
-Two runs started at once work out the same tag. The later one stops when it
+Two runs started at once work out the same tag. The second run stops when it
 comes to publish, and a new run takes the next tag.
 
 With `bump`, nothing newer is released while the newest tag has no published

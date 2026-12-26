@@ -62,8 +62,8 @@ module Zane
       tag || raise UserError.new("#{repository} has no published release")
     end
 
-    # How many releases `newest_with` tries, so that it ends soon when no release
-    # has the file.
+    # The number of releases that `newest_with` checks at most, so that it ends
+    # soon when no release has the file.
     TRIED = 9
 
     # The first of the release *tags*, newest first, whose `SHA256SUMS` lists the

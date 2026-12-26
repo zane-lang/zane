@@ -28,11 +28,11 @@ The release does not wait for macOS, because GitHub is often short of macOS
 runners. When the macOS build succeeds, the workflow adds its binary to the
 published release and its checksum to `SHA256SUMS`
 (`.github/scripts/attach-assets.sh`). When the build fails or never gets a
-runner, the release stays without a macOS binary, and **Re-run failed jobs**
-tries again.
+runner, the release stays without a macOS binary. To build it again, use
+**Re-run failed jobs**.
 
-Two runs started at once work out the same version. The later one stops when
-it comes to publish.
+Two runs started at once work out the same version. The second run stops
+when it comes to publish.
 
 ## Maintaining an older major
 

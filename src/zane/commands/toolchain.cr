@@ -72,7 +72,7 @@ module Zane::Commands
     # The newest compiler release of *current*'s major, from *current* on, that is
     # installed or has an archive for this host. A release is published before its
     # macOS archives are built. When none has one, the newest is returned, and
-    # installing it reports what is missing. Moving to another
+    # installing it reports the missing archive. Moving to another
     # major can require changes to the project's code, so it is done only by
     # naming the release (spec dependencies.md §2.3, §14).
     private def newest_in_major(current : String) : String
