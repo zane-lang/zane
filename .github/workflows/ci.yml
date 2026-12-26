@@ -4,6 +4,9 @@ name: CI
 # A pull request from a fork runs on the pull_request event instead. The jobs
 # skip the pull_request event for a pull request from this repository,
 # because its push already ran them.
+#
+# macOS has a workflow of its own, macos.yml, because a release waits for every
+# job here and does not wait for macOS.
 on:
   push:
   pull_request:
@@ -83,12 +86,6 @@ jobs:
         with:
           name: zane-linux-x86_64
           path: build/zane
-
-  # A release builds macOS in a job of its own, which it does not wait for
-  # (release.yml).
-  macos:
-    if: inputs.version == '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
-    uses: ./.github/workflows/macos.yml
 
   # Devbox supports Windows through WSL only. Keep real Windows/MSVC builds
   # and PowerShell installer tests; WSL would test the Linux target instead.
