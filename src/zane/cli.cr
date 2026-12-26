@@ -50,9 +50,9 @@ module Zane::CLI
                              this machine when omitted
       cache list|path|clean  show, locate or empty the package cache; list and clean
                              cover the C archives packages name by URL too
-      toolchain install [version]  install the latest compiler release, or the version named
+      toolchain install [version]  install the latest compiler release for this system, or the version named
       toolchain update [version]   install it, and build the project with it from now on
-      self update [version]  replace this zane with the latest release, or the version named
+      self update [version]  replace this zane with the latest release for this system, or the version named
       self install-std       put the newest std in the package cache, for `zane new` offline
       help                   show this text
       version                show the version of zane

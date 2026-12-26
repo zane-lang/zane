@@ -10,6 +10,8 @@ private class CliRegistry
   getter fetched = [] of String
   # The tag that the repository's `releases/latest` redirects to.
   property latest : String? = nil
+  # The repository's tags.
+  property tags = [] of String
 
   def initialize
     @dir = Path[Dir.tempdir] / "zane-self-#{Random::Secure.hex(8)}"
@@ -39,7 +41,7 @@ private def with_cli_releases(current : String = "v0.1", &)
   executable, installed, check = Zane::SelfUpdate.executable, Zane::SelfUpdate.current, Zane::SelfUpdate.check
   Zane::Archive.download = ->(url : String, path : Path) {
     registry.fetched << url
-    File.write(path, registry.downloads[url]? || raise Zane::UserError.new("404 #{url}"))
+    File.write(path, registry.downloads[url]? || raise Zane::Archive::Missing.new("404 #{url}"))
     nil
   }
   redirect, size = Zane::Archive.redirect, Zane::Archive.size
@@ -50,6 +52,8 @@ private def with_cli_releases(current : String = "v0.1", &)
   Zane::Archive.size = ->(url : String) { registry.downloads[url]?.try(&.size.to_i64) }
   Zane::SelfUpdate.executable = -> { registry.executable }
   Zane::SelfUpdate.current = current
+  releases = Zane::SelfUpdate.releases
+  Zane::SelfUpdate.releases = -> { registry.tags }
   Zane::SelfUpdate.check = ->(binary : Path, tag : String) {
     raise Zane::UserError.new("does not run") unless File.read(binary) == "new zane #{tag}"
     nil
@@ -59,6 +63,7 @@ private def with_cli_releases(current : String = "v0.1", &)
   ensure
     Zane::Archive.download, Zane::Archive.redirect, Zane::Archive.size = download, redirect, size
     Zane::SelfUpdate.executable, Zane::SelfUpdate.current, Zane::SelfUpdate.check = executable, installed, check
+    Zane::SelfUpdate.releases = releases
     FileUtils.rm_rf(registry.dir)
   end
 end
@@ -148,7 +153,8 @@ describe Zane::SelfUpdate do
     workflow = File.read(Path[__DIR__].parent / ".github" / "workflows" / "release.yml")
     if asset = Zane::SelfUpdate.asset
       workflow.should contain " dist/#{asset}\n"
-      workflow.should match(/sha256sum .*\b#{Regex.escape(asset)}\b/)
+      # The macOS binary's checksum is added with it, after the release.
+      workflow.should match(/(sha256sum .*|attach-assets\.sh dist\/)\b#{Regex.escape(asset)}\b/)
     end
   end
 
@@ -163,8 +169,34 @@ describe Zane::SelfUpdate do
       registry.publish("v0.2")
       status, output, _ = self_update
       status.should eq 0
-      output.should contain "newer than the latest release, v0.2; nothing changed"
+      output.should contain "newer than the published release v0.2; nothing changed"
       File.read(registry.executable).should eq "old zane"
+    end
+  end
+
+  it "takes the newest release that has this platform's binary" do
+    with_cli_releases do |registry|
+      # v0.9 has a tag and no release.
+      registry.publish("v0.2")
+      registry.publish("v0.8")
+      registry.publish("v0.10", sums: "#{"0" * 64}  other\n")
+      registry.publish("v0.11", sums: "#{"0" * 64}  other\n")
+      registry.tags = ["v0.10", "v0.11", "v0.12", "v0.2", "v0.8", "v0.9"]
+      self_update[1].should contain "Updated zane v0.1 -> v0.8"
+      File.read(registry.executable).should eq "new zane v0.8"
+      leftovers(registry).should be_empty
+      registry.fetched.count(&.ends_with?("SHA256SUMS")).should eq 5
+      # A release named is never swapped for another.
+      self_update("v0.11")[2].should contain "zane v0.11 has no #{ASSET}; choose another release"
+    end
+    {"v0.8" => "already installed", "v0.9" => "newer than the published release v0.8"}.each do |current, message|
+      with_cli_releases(current) do |registry|
+        registry.publish("v0.8")
+        registry.publish("v0.10", sums: "#{"0" * 64}  other\n")
+        registry.tags = ["v0.8", "v0.10"]
+        self_update[1].should contain message
+        File.read(registry.executable).should eq "old zane"
+      end
     end
   end
 

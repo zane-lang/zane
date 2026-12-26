@@ -40,6 +40,14 @@ class Zane::SHA256
     matches.first
   end
 
+  # Whether *sums* lists *name* as `listed` needs it.
+  def self.listed?(sums : String, name : String) : Bool
+    listed(sums, name)
+    true
+  rescue UserError
+    false
+  end
+
   # The digest of the file at *path*. *read*, when given, receives the size of
   # each piece hashed, so a caller can show how far it has got.
   def self.file(path : String | Path, read : (Int32 -> Nil)? = nil) : String

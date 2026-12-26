@@ -69,8 +69,10 @@ module Zane::Commands
       0
     end
 
-    # The newest compiler release of *current*'s major. Moving to another
-    # major can require changes to the project's code, so it is done only by
+    # The newest compiler release of *current*'s major, from *current* on, that is
+    # installed or has an archive for this host. A release is published before its
+    # macOS archives are built. When no release qualifies, the newest is returned,
+    # and installing it reports the missing archive. Moving to another major can require changes to the project's code, so it is done only by
     # naming the release (spec dependencies.md §2.3, §14).
     private def newest_in_major(current : String) : String
       major = CompilerRelease.version(current).not_nil![0]
@@ -78,8 +80,23 @@ module Zane::Commands
       progress.step("Listing the releases of #{CompilerRelease::URL}")
       releases = Zane::Toolchain.releases.call
       progress.done("Found #{releases.size} compiler #{releases.size == 1 ? "release" : "releases"}")
-      CompilerRelease.newest(releases, major) ||
-        raise UserError.new("#{CompilerRelease::URL} has no release of major #{major}; name the release to move to")
+      since = CompilerRelease.version(current).not_nil!
+      candidates = CompilerRelease.newest_first(releases).select do |tag|
+        version = CompilerRelease.version(tag).not_nil!
+        version[0] == major && version >= since
+      end
+      if candidates.empty?
+        raise UserError.new("#{CompilerRelease::URL} has no release of major #{major} from #{current} on; name the release to move to")
+      end
+      installed = CompilerRelease.installed(@toolchains)
+      return candidates.first if installed.has_key?(candidates.first)
+      progress.step("Finding the newest release for #{Zane::Toolchain.host}")
+      newer = candidates.take_while { |tag| !installed.has_key?(tag) }
+      found = Archive.newest_with(CompilerRelease::URL, newer, ->(tag : String) { Zane::Toolchain.asset(tag) },
+        limit: Archive::TRIED + 1) ||
+              candidates.find { |tag| installed.has_key?(tag) }
+      progress.done(found ? "The newest release for #{Zane::Toolchain.host} is #{found}" : "Found no release for #{Zane::Toolchain.host}")
+      found || candidates.first
     end
 
     # A compiler tag that now points to another commit than the lock pins has

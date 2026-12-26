@@ -11,6 +11,10 @@ module Zane
   # §3.1, §5). A C archive named by URL is downloaded and checked the same
   # way (spec ffi.md §2.4).
   module Archive
+    # The error of a download whose server has no such file.
+    class Missing < UserError
+    end
+
     # Downloads *url* to *path*. Specs replace this method; every other caller uses curl.
     class_property download : Proc(String, Path, Nil) = ->(url : String, path : Path) { curl(url, path) }
 
@@ -49,7 +53,11 @@ module Zane
       rescue File::NotFoundError
         raise UserError.new("curl is not installed; zane needs it to download packages")
       end
-      raise UserError.new("cannot download #{url}:\n#{error.to_s.strip}") unless status.success?
+      unless status.success?
+        message = error.to_s.strip
+        kind = message.ends_with?("error: 404") ? Missing : UserError
+        raise kind.new("cannot download #{url}:\n#{message}")
+      end
       output.to_s
     end
 
@@ -60,6 +68,30 @@ module Zane
     def self.latest_release(repository : String) : String
       tag = redirect.call("#{repository}/releases/latest").lchop?("#{repository}/releases/tag/")
       tag || raise UserError.new("#{repository} has no published release")
+    end
+
+    # The number of releases before the latest that `zane` checks for a file, so
+    # that the search ends soon when no release has it.
+    TRIED = 9
+
+    # The first of the release *tags*, newest first, whose `SHA256SUMS` lists the
+    # file that *asset* names for a tag, or nil when none of the first *limit*
+    # does. A release is published before its macOS files are built, and can stay
+    # without them. A tag without a release is passed over. Any other failed
+    # download raises, since the release may have the file.
+    def self.newest_with(repository : String, tags : Enumerable(String), asset : String -> String,
+                         limit : Int32 = TRIED) : String?
+      tags.first(limit).find do |tag|
+        sums = Path[Dir.tempdir] / "zane-sums-#{Random::Secure.hex(8)}"
+        begin
+          download.call("#{repository}/releases/download/#{tag}/SHA256SUMS", sums)
+          SHA256.listed?(File.read(sums), asset.call(tag))
+        rescue Missing
+          false
+        ensure
+          File.delete?(sums)
+        end
+      end
     end
 
     # Downloads *url* to *path* and checks it is the archive whose SHA-256 is

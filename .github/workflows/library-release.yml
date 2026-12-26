@@ -1,7 +1,9 @@
 # Releases a Zane library with prebuilt objects. Other repositories call this
-# workflow; docs/project-releases.md shows how. Each runner tests the library and
-# packs its archives with `zane pack`, and the last job commits
-# zane-artifacts.coda, tags that commit and publishes the archives.
+# workflow; docs/project-releases.md shows how. A Linux and a Windows runner test
+# the library and pack its archives with `zane pack`, the Linux one those for
+# macOS too, and a last job commits zane-artifacts.coda, tags that commit and
+# publishes the archives. GitHub is often short of macOS runners, so the release
+# does not wait for the tests on macOS, which only report.
 name: Library release
 
 on:
@@ -54,12 +56,6 @@ on:
 
 permissions:
   contents: read
-
-# Two releases of one repository at once, of either kind, could both take the
-# same tag.
-concurrency:
-  group: zane-project-release
-  cancel-in-progress: false
 
 defaults:
   run:
@@ -114,11 +110,14 @@ jobs:
       TARGETS: ${{ matrix.targets }}
     steps:
       # Git on a Windows runner checks text out with `\r\n` line endings.
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &lf
+        run: git config --global core.autocrlf false
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Fetch this workflow's scripts
+      - &scripts
+        name: Fetch this workflow's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ job.workflow_repository }}
@@ -126,8 +125,10 @@ jobs:
           path: .zane-release
           sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .zane-release "$RUNNER_TEMP/zane-release"
-      - name: Install zane and the pinned compiler
+      - &move-scripts
+        run: mv .zane-release "$RUNNER_TEMP/zane-release"
+      - &install
+        name: Install zane and the pinned compiler
         env:
           ZANE_VERSION: ${{ needs.plan.outputs.zane-version }}
         run: bash "$RUNNER_TEMP/zane-release/.github/scripts/install-zane.sh"
@@ -135,7 +136,8 @@ jobs:
         env:
           APT_PACKAGES: ${{ inputs.apt-packages }}
         run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" packages
-      - name: Test
+      - &test
+        name: Test
         env:
           TEST_LINUX: ${{ inputs.test-linux }}
           TEST_MACOS: ${{ inputs.test-macos }}
@@ -147,20 +149,46 @@ jobs:
         run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" pack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: zane-release-${{ matrix.runner }}
+          name: ${{ matrix.artifact }}
           path: out/pack/
           if-no-files-found: error
 
-  # Runs only after every runner succeeded, and it alone can write.
+  # The tests on macOS, which `publish` does not wait for. A failure marks the run
+  # as failed and leaves the release as it is.
+  test-macos:
+    needs: plan
+    if: contains(needs.plan.outputs.targets, '-macos') && inputs.test-macos != ''
+    runs-on: macos-latest
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - *lf
+      - *checkout
+      - *scripts
+      - *move-scripts
+      - *install
+      - *test
+
+  # Runs only after every runner of `build` succeeded, and it alone can write.
   publish:
     needs: [plan, build]
     runs-on: ubuntu-latest
+    # Of two runs at once, the run that comes here second stops.
+    # The group holds this job alone, since a run can stay open for hours after
+    # its release while a macOS job waits for a runner.
+    concurrency:
+      group: zane-project-release
+      cancel-in-progress: false
+      # Without it, a newly queued job cancels the job that already waits.
+      queue: max
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.plan.outputs.tag }}
       BUMP: ${{ inputs.bump }}
+      CONFIRM: ${{ inputs.confirm }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Fetch this workflow's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

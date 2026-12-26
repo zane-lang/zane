@@ -1,4 +1,5 @@
 require "./archive"
+require "./compiler_release"
 require "./errors"
 require "./progress"
 require "./sha256"
@@ -20,6 +21,7 @@ module Zane
       Path[Process.executable_path || raise UserError.new("cannot find the zane executable to update")]
     }
     class_property current : String = VERSION
+    class_property releases : Proc(Array(String)) = -> { CompilerRelease.listed(URL).keys }
     class_property check : Proc(Path, String, Nil) = ->(binary : Path, tag : String) { check_runs(binary, tag) }
 
     # The release asset built for this host, or nil where none is published.
@@ -52,8 +54,8 @@ module Zane
       Newer
     end
 
-    # Installs the release *tag*, or else the latest release when it is newer than
-    # this binary, over the running executable.
+    # Installs the release *tag*, or else the latest release that has the binary
+    # *asset* when it is newer than this binary, over the running executable.
     def self.run(tag : String? = nil, asset : String? = self.asset,
                  progress : Progress = Progress.current) : Result
       if tag && !version(tag)
@@ -92,7 +94,19 @@ module Zane
       progress.step("Downloading checksums")
       Archive.download.call("#{base}/SHA256SUMS", sums)
       listed = File.read(sums)
-      raise UserError.new("zane #{published} has no #{asset}; choose another release") unless listed.includes?(asset)
+      unless listed.includes?(asset)
+        # A release is published before its macOS binary is built.
+        unless tag
+          older = CompilerRelease.newest_first(releases.call).select { |t| version(t).not_nil! < latest }
+          found = Archive.newest_with(URL, older, ->(_t : String) { asset })
+        end
+        raise UserError.new("zane #{published} has no #{asset}; choose another release") unless found
+        progress.done("Downloaded checksums")
+        return Result.new(found, Outcome::Current, target) if version(found) == installed
+        return Result.new(found, Outcome::Newer, target) if version(found).not_nil! < installed
+        progress.note("zane #{published} has no #{asset}; installing #{found}")
+        return run(found, asset, progress)
+      end
       digest = SHA256.listed(listed, asset)
       progress.done("Downloaded checksums")
       binary = staging / target.basename

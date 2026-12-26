@@ -603,9 +603,9 @@ package, so the directory holds at most two answers for each package and target.
 | Command | Does |
 |---|---|
 | `zane pack [--target T]` | Builds the objects of the project's library packages for one target, the host by default, and packs them into the archive a release publishes for it, `out/pack/<target>.tar.gz`. §4.3 describes each step. |
-| `zane toolchain install [tag]` | Installs the latest published compiler release, or the tag named, into the shared toolchain directory (§4.1). Works outside a project. |
-| `zane toolchain update [tag] [--accept-tag-move]` | Installs the tag named, or else the newest release of the project's major, found by listing the tags of `zane-lang/compiler` with `git ls-remote`, as `install` does, then moves the project's compiler pin to it: `zane-version` and `zane-commit` together. Resolves the project's graph with that pin first, as `update` does (§3), so a pin older than a package's `zane-version`, or of another major, is refused and nothing is written. It compiles nothing, so a dependency the new compiler cannot build as pinned does not stop it: `zane update` then moves that dependency to a version the compiler builds, and the next build compiles them. When the tag named is the project's current `zane-version`, and that tag now points to another commit than `zane-commit`, the tag has moved: without the flag, `zane toolchain update` refuses it with a security error. |
-| `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
+| `zane toolchain install [tag]` | Installs the latest published compiler release that has an archive for the host, or the tag named, into the shared toolchain directory (§4.1). Works outside a project. |
+| `zane toolchain update [tag] [--accept-tag-move]` | Installs the tag named, or else the newest release of the project's major that has an archive for the host and is no older than the project's compiler, found by listing the tags of `zane-lang/compiler` with `git ls-remote`, as `install` does, then moves the project's compiler pin to it: `zane-version` and `zane-commit` together. Resolves the project's graph with that pin first, as `update` does (§3), so a pin older than a package's `zane-version`, or of another major, is refused and nothing is written. It compiles nothing, so a dependency the new compiler cannot build as pinned does not stop it: `zane update` then moves that dependency to a version the compiler builds, and the next build compiles them. When the tag named is the project's current `zane-version`, and that tag now points to another commit than `zane-commit`, the tag has moved: without the flag, `zane toolchain update` refuses it with a security error. |
+| `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release that has a binary for the host, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
 | `zane self install-std` | Puts the newest `std` in the package cache, for `zane new` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
 | `zane cache list` / `path` / `clean [--stale]` | Lists each version in `~/.zane/packages` with the targets its objects are ready for and its size, then each C archive in `~/.zane/archives` (§3.1) with its SHA-256 and size; prints the directory of the versions; or empties both directories, and `~/.zane/answers` (§3.2). With `--stale`, removes only what no build uses: the parts an interrupted fetch left beside where they go, in both, and rewritten objects without their record. |
 | `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, with `--optimize` one unit with its dependencies (§2.3), which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
@@ -625,7 +625,12 @@ commit 0123456789abcdef0123456789abcdef01234567
 its tag pointed to, which is what a project's `zane-commit` pins. Installation finds
 the latest release where `releases/latest` redirects on GitHub, and the commit
 of a tag with `git ls-remote`. It never calls GitHub's API, which limits the
-calls one address makes, since CI machines share addresses. It
+calls one address makes, since CI machines share addresses. A release is
+published before its macOS archives are built, and stays without them when
+their build fails. So when the latest release's `SHA256SUMS` lists no archive
+for the host, `zane` checks the nine releases before it, listed with
+`git ls-remote`, and takes the newest that has one. A release that is named is
+never swapped for another. It
 downloads the selected GitHub Release archive for the CLI's host and verifies
 it against that release's `SHA256SUMS`. It checks the archive's version and
 record against the repository tag, then atomically publishes the complete
@@ -641,7 +646,8 @@ its record alone; `zane` never queries the compiler for its version.
 [`zane-lang/zane`](https://github.com/zane-lang/zane/releases) over the binary
 that is running. It finds the release without GitHub's API, as
 `toolchain install` does, and checks the binary as the installers do. Without a
-tag it takes the latest release, and only when that is newer than the running
+tag it takes the latest release that has a binary for the host, found as in
+§4.1, and only when that is newer than the running
 binary; a tag names any release, older ones included. A tag is `vMAJOR.MINOR`,
 and versions compare as numbers, so `v0.10` is newer than `v0.9`. A release
 names its binaries `zane-linux-x86_64`, `zane-macos-arm64` and `zane-windows-x86_64.exe`,

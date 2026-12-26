@@ -18,7 +18,11 @@ echo "$*" >> "$LOG"
 if [[ "$1" == release ]]; then
     case "$2" in
         create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]]; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
-        upload) [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
+        upload)
+            if [[ "${*: -1}" == --clobber ]]; then
+                [[ "$(cat "$RELEASES/$TAG/state")" == public ]]; cp "$4" "$RELEASES/$TAG/"; exit
+            fi
+            [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
         edit) [[ "$*" == "release edit $TAG --draft=false${LATEST:+ --latest=$LATEST}" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
         delete) mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG" "$RELEASES-deleted/" ;;
         *) exit 9 ;;
@@ -40,6 +44,20 @@ done
 field() { jq -r "$1" <<< "$body"; }
 case "$url" in
     'releases?per_page=100') ls "$RELEASES" | jq -Rn '[inputs | {tag_name: .}]' ;;
+    releases/tags/*)
+        for file in "$RELEASES/${url##*/}"/*; do
+            [[ "${file##*/}" != state ]] || continue
+            if command -v sha256sum > /dev/null; then sum=$(sha256sum < "$file"); else sum=$(shasum -a 256 < "$file"); fi
+            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{id: $name, name: $name, digest: $digest, state: "uploaded"}'
+        done | jq -s '{assets: .}' ;;
+    releases/assets/*) # The id of a file is its name here. Only a renamed file has a name in the body.
+        name=$(field '.name // ""')
+        if [[ -n "$name" ]]; then
+            [[ ! -e "$RELEASES/$TAG/$name" ]]; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES/$TAG/$name"
+        else
+            mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES-deleted/"
+        fi
+        echo '{}' ;;
     git/matching-refs/tags/*) { g for-each-ref --format='%(refname)' | grep "^refs/tags/${url##*/}" || true; } | jq -Rn '[inputs | {ref: .}]' ;;
     commits/tags/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{commit}")" '{sha: $sha}' ;;
     compare/*)
@@ -82,7 +100,29 @@ esac
 SH
 # shellcheck disable=SC2016 # The command written expands these.
 printf '#!/bin/sh\necho "sudo $*" >> "$LOG"\n' > "$scratch/bin/sudo"
-chmod +x "$scratch/bin/gh" "$scratch/bin/zane" "$scratch/bin/sudo"
+# The releases of zane: v0.11 is the latest, v0.10 has no macOS binary either,
+# v0.9 has a tag alone, and v0.8 has every binary.
+cat > "$scratch/bin/curl" <<'SH'
+#!/usr/bin/env bash
+for url; do :; done
+case "$url" in
+    */zane/releases/latest) printf 'https://github.com/zane-lang/zane/releases/tag/v0.11' ;;
+    */v0.9/SHA256SUMS) printf '\n%s' "${NO_RELEASE:-404}"; exit 22 ;;
+    */SHA256SUMS)
+        echo '0  zane-linux-x86_64'; echo '0  zane-windows-x86_64.exe'
+        if [[ "$url" == */"${MACOS_SINCE:-v0.8}"/* ]]; then echo '0  zane-macos-arm64'; fi ;;
+    *) exit 9 ;;
+esac
+SH
+cat > "$scratch/bin/git" <<SH
+#!/usr/bin/env bash
+if [[ "\$1" == ls-remote ]]; then
+    for tag in v0.10 v0.11 v0.12 v0.8 v0.9; do printf '0\trefs/tags/%s\n' "\$tag"; done
+else
+    exec "$(command -v git)" "\$@"
+fi
+SH
+chmod +x "$scratch"/bin/*
 export PATH="$scratch/bin:$PATH" GH_REPO=someone/shapes GITHUB_REF=refs/heads/main RUNNER_OS=Linux
 export GIT_CONFIG_GLOBAL="$scratch/gitconfig" GIT_CONFIG_NOSYSTEM=1
 git config --global user.name Test
@@ -132,9 +172,33 @@ passes plan
 grep -Fxq "targets=$TARGETS" "$GITHUB_OUTPUT"
 grep -Fxq 'zane-version=v0.28' "$GITHUB_OUTPUT"
 matrix=$(sed -n 's/^matrix=//p' "$GITHUB_OUTPUT")
-test "$(jq -r '.include[] | "\(.runner): \(.targets)"' <<< "$matrix")" = "macos-latest: aarch64-macos x86_64-macos
-ubuntu-latest: x86_64-linux-gnu aarch64-linux-gnu
+test "$(jq -r '.include[] | "\(.runner): \(.targets)"' <<< "$matrix")" = "ubuntu-latest: x86_64-linux-gnu aarch64-linux-gnu aarch64-macos x86_64-macos
 windows-latest: x86_64-windows-gnu"
+grep -Fxq 'late-matrix=' "$GITHUB_OUTPUT"
+# A program is built for macOS on macOS, which its release does not wait for,
+# unless it is the only system.
+targets_of() { sed -n "s/^$1=//p" "$GITHUB_OUTPUT" | jq -r '.include[] | "\(.runner) \(.artifact): \(.targets)"'; }
+: > "$GITHUB_OUTPUT"
+KIND=program TARGETS='aarch64-macos x86_64-linux-gnu x86_64-windows-gnu' passes plan
+test "$(targets_of matrix)" = "ubuntu-latest zane-release-ubuntu-latest: x86_64-linux-gnu
+windows-latest zane-release-windows-latest: x86_64-windows-gnu"
+test "$(targets_of late-matrix)" = 'macos-latest zane-late-macos-latest: aarch64-macos'
+: > "$GITHUB_OUTPUT"
+KIND=program TARGETS=aarch64-macos passes plan
+test "$(targets_of matrix)" = 'macos-latest zane-release-macos-latest: aarch64-macos'
+grep -Fxq 'late-matrix=' "$GITHUB_OUTPUT"
+: > "$GITHUB_OUTPUT"
+WAIT_FOR_MACOS=true KIND=program TARGETS='x86_64-linux-gnu aarch64-macos' passes plan
+test "$(targets_of matrix)" = "macos-latest zane-release-macos-latest: aarch64-macos
+ubuntu-latest zane-release-ubuntu-latest: x86_64-linux-gnu"
+grep -Fxq 'late-matrix=' "$GITHUB_OUTPUT"
+# `latest` is the newest zane with a binary for every runner, or the latest when
+# there is none.
+zane_for() { : > "$GITHUB_OUTPUT"; ZANE_VERSION=latest TARGETS=$1 passes plan; sed -n 's/^zane-version=//p' "$GITHUB_OUTPUT"; }
+test "$(zane_for x86_64-linux-gnu)" = v0.11
+test "$(zane_for 'x86_64-linux-gnu aarch64-macos')" = v0.8
+test "$(MACOS_SINCE=v9 zane_for 'x86_64-linux-gnu aarch64-macos')" = v0.11
+NO_RELEASE=503 ZANE_VERSION=latest TARGETS=aarch64-macos refuses 'Cannot download the checksums of zane v0.9' plan
 for tag in 1.2 v1 v1.2.3 v1.x; do TAG=$tag refuses "does not fit the project's version-pattern, v*.+" plan; done
 # shellcheck disable=SC2016 # The tag is meant to stay unexpanded.
 for tag in '' 'v1.2 x' 'v1.2/../x' '$(touch pwned)' -v1 $'v1.2\nv1.3'; do TAG=$tag refuses 'The tag is not a version' plan; done
@@ -202,11 +266,10 @@ mv test untested
 passes test
 test ! -s "$LOG"
 
-# A library, packed on three runners.
+# A library, packed on two runners.
 library() {
     start
-    TARGETS='x86_64-linux-gnu aarch64-linux-gnu' ARM64_HEADERS='' passes pack
-    TARGETS='aarch64-macos x86_64-macos' ARM64_HEADERS='' passes pack
+    TARGETS='x86_64-linux-gnu aarch64-linux-gnu aarch64-macos x86_64-macos' ARM64_HEADERS='' passes pack
     TARGETS=x86_64-windows-gnu ARM64_HEADERS=X11 passes pack
     cp -R out/pack "$publish/archives"
     cd "$publish"
@@ -230,11 +293,28 @@ done < <(sed '1,2d;$d' "$scratch/artifacts")
 test "$count" = 5
 test "$(cat "$RELEASES/v1.2/state")" = public
 
+# A release named v1.1 comes before, from a commit before the source.
+earlier() {
+    git -C "$ORIGIN" tag v1.1 "$(git -C "$ORIGIN" commit-tree -m earlier "$GITHUB_SHA^{tree}")"
+    mkdir "$RELEASES/v1.1"
+}
 library
+earlier
 BUMP=minor LATEST=true passes publish-library
+# An older major is released from its own branch.
 library
+earlier
 git -C "$ORIGIN" tag v2.0
-BUMP=minor LATEST=false passes publish-library
+mkdir "$RELEASES/v2.0"
+git -C "$ORIGIN" branch v1
+GITHUB_REF=refs/heads/v1 BUMP=minor LATEST=false passes publish-library
+# A major that came out while this minor was built stops it.
+library
+earlier
+git -C "$ORIGIN" tag v2.0 v1.1
+mkdir "$RELEASES/v2.0"
+BUMP=minor refuses 'The next release is v2.1 by now, not v1.2' publish-library
+test ! -e "$RELEASES/v1.2"
 # A tag that exists although its request failed keeps the draft it needs.
 library
 LOST=1 refuses 'The tag v1.2 may exist' publish-library
@@ -317,6 +397,12 @@ test "$(cat "$RELEASES/v1.2/SHA256SUMS")" = "$(sum_of "$RELEASES/v1.2/$archive.t
 tar -xzf "$RELEASES/v1.2/$archive.tar.gz"
 test "$(ls "$archive")" = $'synth.so\ntool'
 test -x "$archive/tool"
+# The macOS archive is added to the published release, with its checksum.
+rm -rf dist && mkdir dist
+echo mac > dist/shapes-aarch64-macos.tar.gz
+passes attach-programs
+test "$(cat "$RELEASES/v1.2/SHA256SUMS")" = "$(sum_of dist/shapes-aarch64-macos.tar.gz)  shapes-aarch64-macos.tar.gz
+$(sum_of "$RELEASES/v1.2/$archive.tar.gz")  $archive.tar.gz"
 # shellcheck disable=SC2016 # The step expands these.
 PACKAGE='mkdir "$PACKAGE_DIR/synth.clap"; mv "$PACKAGE_DIR/synth.so" "$PACKAGE_DIR/synth.clap/$TARGET"' program
 tar -xzf "dist/$archive.tar.gz"

@@ -18,10 +18,21 @@ The workflow works out the version from the tags that exist
 
 The workflow tests and builds Linux x86_64, macOS arm64 and Windows x86_64
 from the exact commit selected when it starts. It embeds the tag in
-`zane --version`, creates the Git tag, uploads the three binaries, both
-installers and `SHA256SUMS` to a draft release, then publishes it.
+`zane --version`, creates the Git tag, uploads the Linux and Windows binaries,
+both installers and `SHA256SUMS` to a draft release, then publishes it.
 No source version edit, local tag, manual push, or extra token is required.
-Only the publishing job has write access.
+Only the job that publishes the release and the job that adds the macOS binary
+have write access.
+
+The release does not wait for macOS, because GitHub is often short of macOS
+runners. When the macOS build succeeds, the workflow adds its binary to the
+published release and its checksum to `SHA256SUMS`
+(`.github/scripts/attach-assets.sh`). When the build fails or never gets a
+runner, the release stays without a macOS binary. To build it again, use
+**Re-run failed jobs**.
+
+Of two runs started at once, the run that comes to publish first releases its
+commit. The other run stops, because its version is taken or no longer the next.
 
 ## Maintaining an older major
 
@@ -43,15 +54,19 @@ same tag again. No newer version is released while the newest tag has no
 published release. A tag pointing elsewhere, or a draft
 or published release for that tag, is refused.
 
-If uploading fails, inspect and finish the draft, or remove the draft before
-retrying the failed job. Keep the draft's tag; never replace a published version's
-tag or assets.
+If uploading fails, delete the draft, keep its tag, and use **Re-run failed
+jobs**. Publishing the draft by hand leaves out the macOS binary, because the job
+that adds it runs only after the job that publishes. Never replace a published
+version's tag or binaries.
 
 ## How the installers work
 
 `install.sh` (Linux and macOS) verifies the binary's SHA-256 and writes
 `~/.local/bin/zane`; `ZANE_INSTALL_DIR` chooses another directory, and a tag
-passed as its argument (`sh -s -- v0.0`) installs that version.
+passed as its argument (`sh -s -- v0.0`) installs that version. Without a tag,
+it installs the latest release. When that has no binary for the system, as
+before the macOS binary is added, it installs the newest release that has one,
+among the nine before it. Finding that one requires git.
 `install.ps1` (Windows) verifies the binary's SHA-256, installs into
 `%LOCALAPPDATA%\Programs\Zane\bin`, and adds that folder to the user `Path`
 and the current terminal's; `-Version v0.0` chooses a version and

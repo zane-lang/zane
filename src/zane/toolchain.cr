@@ -41,7 +41,9 @@ module Zane::Toolchain
   # Uses the latest published release by default, even when an older compiler
   # is installed or the current project pins another version. *vet* receives the
   # release and the commit its tag points to before anything is downloaded,
-  # and rejects the release by raising. *progress* receives each step as it happens.
+  # and rejects the release by raising. When the latest release has no archive
+  # for *platform*, `zane` installs the newest older release that has one. *progress*
+  # receives each step as it happens.
   def self.install(tag : String? = nil, dir : Path = Home.toolchains,
                    platform : String = host, vet : (CompilerRelease -> Nil)? = nil,
                    progress : Progress = Progress.current) : CompilerRelease
@@ -58,7 +60,7 @@ module Zane::Toolchain
       validate_tag(published_tag)
       progress.done("The latest compiler release is #{published_tag}")
     end
-    asset = "zane-compiler-#{published_tag}-#{platform}.tar.gz"
+    asset = asset(published_tag, platform)
     progress.step("Resolving the commit of #{published_tag}")
     compiler = resolve.call(published_tag)
     progress.done("Compiler #{published_tag} is commit #{compiler.commit[0, 12]}")
@@ -74,6 +76,11 @@ module Zane::Toolchain
     Archive.download.call("#{base}/SHA256SUMS", sums)
     listed = File.read(sums)
     unless listed.includes?(asset)
+      if !tag && (older = newest_with_archive(CompilerRelease.newest_first(releases.call), published_tag, platform))
+        progress.done("Downloaded checksums")
+        progress.note("Compiler #{published_tag} has no archive for #{platform}; installing #{older}")
+        return install(older, dir, platform, vet, progress)
+      end
       raise UserError.new("compiler #{published_tag} has no toolchain archive for #{platform}; " \
                           "choose a release with that host platform, or build zanec from source")
     end
@@ -122,6 +129,19 @@ module Zane::Toolchain
     raise UserError.new("cannot install the compiler toolchain: #{error.message}")
   ensure
     FileUtils.rm_rf(staging) if staging_created && staging && Dir.exists?(staging)
+  end
+
+  # The archive that the release *tag* names for *platform*.
+  def self.asset(tag : String, platform : String = host) : String
+    "zane-compiler-#{tag}-#{platform}.tar.gz"
+  end
+
+  # The newest of *tags*, given newest first, that is older than *latest* and
+  # whose release has an archive for *platform*, or nil when none is found.
+  private def self.newest_with_archive(tags : Array(String), latest : String, platform : String) : String?
+    top = CompilerRelease.version(latest).not_nil!
+    older = tags.select { |t| CompilerRelease.version(t).not_nil! < top }
+    Archive.newest_with(CompilerRelease::URL, older, ->(t : String) { asset(t, platform) })
   end
 
   private def self.validate_tag(tag : String) : Nil
