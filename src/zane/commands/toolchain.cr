@@ -69,7 +69,10 @@ module Zane::Commands
       0
     end
 
-    # The newest compiler release of *current*'s major. Moving to another
+    # The newest compiler release of *current*'s major, from *current* on, that is
+    # installed or has an archive for this host. A release is published before its
+    # macOS archives are built. When none has one, the newest is returned, and
+    # installing it reports what is missing. Moving to another
     # major can require changes to the project's code, so it is done only by
     # naming the release (spec dependencies.md §2.3, §14).
     private def newest_in_major(current : String) : String
@@ -78,8 +81,18 @@ module Zane::Commands
       progress.step("Listing the releases of #{CompilerRelease::URL}")
       releases = Zane::Toolchain.releases.call
       progress.done("Found #{releases.size} compiler #{releases.size == 1 ? "release" : "releases"}")
-      CompilerRelease.newest(releases, major) ||
-        raise UserError.new("#{CompilerRelease::URL} has no release of major #{major}; name the release to move to")
+      newest = CompilerRelease.newest(releases, major) ||
+               raise UserError.new("#{CompilerRelease::URL} has no release of major #{major}; name the release to move to")
+      return newest if CompilerRelease.installed(@toolchains).has_key?(newest)
+      since = CompilerRelease.version(current).not_nil!
+      candidates = CompilerRelease.newest_first(releases).select do |tag|
+        version = CompilerRelease.version(tag).not_nil!
+        version[0] == major && version >= since
+      end
+      progress.step("Finding the newest release for #{Zane::Toolchain.host}")
+      found = Archive.newest_with(CompilerRelease::URL, candidates, ->(tag : String) { Zane::Toolchain.asset(tag) })
+      progress.done("The newest release for #{Zane::Toolchain.host} is #{found || newest}")
+      found || newest
     end
 
     # A compiler tag that now points to another commit than the lock pins has

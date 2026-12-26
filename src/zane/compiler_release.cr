@@ -48,10 +48,10 @@ module Zane
       status = begin
         Process.run("git", ["ls-remote", "--tags", url], output: output, error: error)
       rescue File::NotFoundError
-        raise UserError.new("git is not installed; zane needs it to find compiler releases")
+        raise UserError.new("git is not installed; zane needs it to find releases")
       end
       unless status.success?
-        raise UserError.new("cannot list the compiler releases at #{url}:\n#{error.to_s.strip}")
+        raise UserError.new("cannot list the releases at #{url}:\n#{error.to_s.strip}")
       end
       parse(output.to_s)
     end
@@ -59,6 +59,11 @@ module Zane
     # The newest of *tags* whose major is *major*, or nil when none is.
     def self.newest(tags : Enumerable(String), major : Int32) : String?
       tags.select { |t| version(t).try(&.[0]) == major }.max_by? { |t| version(t).not_nil![1] }
+    end
+
+    # The release tags among *tags*, newest first.
+    def self.newest_first(tags : Enumerable(String)) : Array(String)
+      tags.select { |t| version(t) }.sort_by! { |t| version(t).not_nil! }.reverse!
     end
 
     # The releases from *url* installed under *toolchains*, each with its

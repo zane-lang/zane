@@ -62,6 +62,29 @@ module Zane
       tag || raise UserError.new("#{repository} has no published release")
     end
 
+    # How many releases `newest_with` tries, so that it ends soon when no release
+    # has the file.
+    TRIED = 10
+
+    # The first of the release *tags*, newest first, whose `SHA256SUMS` lists the
+    # file that *asset* names for a tag, or nil when none of the first ten does. A
+    # release is published before its macOS files are built, and can stay without
+    # them. A tag whose checksums cannot be downloaded, such as one without a
+    # release, is passed over.
+    def self.newest_with(repository : String, tags : Enumerable(String), asset : String -> String) : String?
+      tags.first(TRIED).find do |tag|
+        sums = Path[Dir.tempdir] / "zane-sums-#{Random::Secure.hex(8)}"
+        begin
+          download.call("#{repository}/releases/download/#{tag}/SHA256SUMS", sums)
+          File.read(sums).includes?(asset.call(tag))
+        rescue UserError
+          false
+        ensure
+          File.delete?(sums)
+        end
+      end
+    end
+
     # Downloads *url* to *path* and checks it is the archive whose SHA-256 is
     # *sha256*. Nothing is left at *path* unless it is. The progress display
     # shows the download and the check as two steps, naming the archive *what*.

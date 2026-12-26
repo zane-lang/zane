@@ -4,6 +4,27 @@ set -eu
 
 fail() { printf 'zane: %s\n' "$*" >&2; exit 1; }
 
+# Download the checksums of the release $1.
+fetch_checksums() {
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+        "$repo/releases/download/$1/SHA256SUMS" -o "$temp_dir/SHA256SUMS"
+}
+
+# The checksums downloaded last list a binary for this system.
+lists_binary() {
+    awk -v name="$asset" '$2 == name { found = 1 } END { exit !found }' "$temp_dir/SHA256SUMS"
+}
+
+# The nine versions before $1, newest first, from the repository's tags.
+older_versions() {
+    git ls-remote --tags --refs "$repo" | awk -v latest="${1#v}" '
+        BEGIN { split(latest, top, ".") }
+        $2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/ {
+            split(substr($2, 12), at, ".")
+            if (at[1] + 0 < top[1] + 0 || (at[1] == top[1] && at[2] + 0 < top[2] + 0)) print at[1] "." at[2]
+        }' | sort -t. -k1,1nr -k2,2nr | head -n 9 | sed 's/^/v/'
+}
+
 main() {
     [ "$#" -le 1 ] || fail 'usage: install.sh [vMAJOR.MINOR]'
     version=${1:-latest}
@@ -24,7 +45,9 @@ main() {
         fail 'sha256sum or shasum is required'
     fi
 
+    latest=false
     if [ "$version" = latest ]; then
+        latest=true
         # Resolve once so the binary and checksum always come from the same tag.
         url=$(curl -fsSL --proto '=https' --proto-redir '=https' \
             -o /dev/null -w '%{url_effective}' "$repo/releases/latest") \
@@ -42,12 +65,22 @@ main() {
     staged=
     trap 'rm -rf "$temp_dir"; if [ -n "$staged" ]; then rm -f "$staged"; fi' 0
     trap 'exit 1' HUP INT TERM
+    # A release is published before its macOS binary is built, so the latest one
+    # can lack it. The newest release before it that has one is then installed.
+    fetch_checksums "$version" || fail 'cannot download release checksums'
+    if [ "$latest" = true ] && ! lists_binary; then
+        found=
+        for older in $(older_versions "$version"); do
+            if fetch_checksums "$older" 2>/dev/null && lists_binary; then found=$older; break; fi
+        done
+        [ -n "$found" ] || fail "neither the latest release, $version, nor any of the nine before it has $asset"
+        printf 'zane %s has no %s, so zane %s is installed\n' "$version" "$asset" "$found"
+        version=$found
+    fi
     base="$repo/releases/download/$version"
     printf 'Downloading zane %s (%s)\n' "$version" "$asset"
     curl -fsSL --proto '=https' --proto-redir '=https' "$base/$asset" -o "$temp_dir/zane" \
         || fail 'cannot download the CLI'
-    curl -fsSL --proto '=https' --proto-redir '=https' "$base/SHA256SUMS" -o "$temp_dir/SHA256SUMS" \
-        || fail 'cannot download release checksums'
     expected=$(awk -v name="$asset" '$2 == name { print $1 }' "$temp_dir/SHA256SUMS")
     printf '%s\n' "$expected" | LC_ALL=C grep -Eq '^[0-9a-f]{64}$' \
         || fail 'the release has no valid checksum for this binary'

@@ -6,7 +6,7 @@
 # The script runs in the bash 3.2 of macOS too, and in Git's bash on Windows.
 set -euo pipefail
 
-usage='usage: project-release.sh plan|packages|test|pack|publish-library|build|publish-programs'
+usage='usage: project-release.sh plan|packages|test|pack|publish-library|build|publish-programs|attach-programs'
 
 scripts=$(cd "$(dirname "$0")" && pwd)
 
@@ -30,9 +30,11 @@ refuse_changes() {
 }
 
 # The runner that builds each target. A program is built only for the runners'
-# own systems, where its tests run too.
+# own systems, where its tests run too. A library's objects for macOS are packed
+# on Linux, so its release needs no macOS runner.
 runner_of() {
     case "$KIND/$1" in program/aarch64-linux-gnu | program/x86_64-macos) return 1 ;; esac
+    case "$KIND/$1" in library/*-macos) echo ubuntu-latest; return ;; esac
     case "$1" in
         x86_64-linux-gnu | aarch64-linux-gnu) echo ubuntu-latest ;;
         aarch64-macos | x86_64-macos) echo macos-latest ;;
@@ -71,10 +73,66 @@ check_tag() {
     if [[ "$commit" != "$GITHUB_SHA" ]]; then fail "The tag $TAG names another commit than the one being built."; fi
 }
 
+# The checksums file of the `zane` release $1 lists a binary for each of the
+# systems of the runners $2.
+serves() {
+    local sums runner asset
+    sums=$(curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+        "https://github.com/zane-lang/zane/releases/download/$1/SHA256SUMS") || return 1
+    for runner in $2; do
+        case "$runner" in
+            macos-*) asset=zane-macos-arm64 ;;
+            windows-*) asset=zane-windows-x86_64.exe ;;
+            *) asset=zane-linux-x86_64 ;;
+        esac
+        awk -v name="$asset" '$2 == name { found = 1 } END { exit !found }' <<< "$sums" || return 1
+    done
+}
+
+# The newest release of `zane` with a binary for each of the runners $1. The
+# latest release can lack the one for macOS, which is added to it later. When
+# none of the ten versions up to the latest has them all, the latest it is, so
+# only the job without a binary fails.
+newest_zane() {
+    local url latest refs version
+    url=$(curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' \
+        https://github.com/zane-lang/zane/releases/latest) || return 1
+    latest=${url##*/}
+    if ! serves "$latest" "$1"; then
+        refs=$(git ls-remote --tags --refs https://github.com/zane-lang/zane) || return 1
+        for version in $(awk -v latest="${latest#v}" '
+            BEGIN { split(latest, top, ".") }
+            $2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/ {
+                split(substr($2, 12), at, ".")
+                if (at[1] + 0 < top[1] + 0 || (at[1] == top[1] && at[2] + 0 < top[2] + 0)) print at[1] "." at[2]
+            }' <<< "$refs" | sort -t. -k1,1nr -k2,2nr | head -n 9); do
+            if serves "v$version" "$1"; then echo "v$version"; return; fi
+        done
+    fi
+    echo "$latest"
+}
+
+# The matrix of the targets whose runner is macOS, when $1 is `late`, or of the
+# other targets.
+matrix_of() {
+    local runner target part
+    for runner in $runners; do
+        part=release
+        if [[ "$runner" == "$late" ]]; then part=late; fi
+        [[ "$part" == "$1" ]] || continue
+        for target in $chosen; do
+            if [[ "$(runner_of "$target")" == "$runner" ]]; then echo "$runner $target"; fi
+        done
+    done | jq -Rcn --arg part "$1" '[inputs | split(" ")] | group_by(.[0]) |
+        map({runner: .[0][0], targets: (map(.[1]) | join(" ")), artifact: "zane-\($part)-\(.[0][0])"}) | {include: .}'
+}
+
 # Check what can be checked before any runner builds, and write the outputs
-# `tag`, `zane-version`, `targets` and `matrix`.
+# `tag`, `zane-version`, `targets`, `matrix` and `late-matrix`. The release does
+# not wait for the runners of `late-matrix`, which is empty when macOS is the
+# only system the project releases for.
 plan() {
-    local pattern shape known target runner url chosen='' runners='' matrix reuse=true
+    local pattern shape known target runner chosen='' runners='' late=macos-latest reuse=true matrix late_matrix
     if [[ -n "${BUMP:-}" ]]; then
         [[ -z "$TAG" ]] || fail 'Give either bump or tag, not both.'
         # The tag of a library names a commit that the failed run made.
@@ -110,20 +168,25 @@ plan() {
         case " $runners " in *" $runner "*) ;; *) runners="$runners $runner" ;; esac
     done
     [[ -n "$chosen" ]] || fail 'targets names no target.'
-    matrix=$(for runner in $runners; do
-        for target in $chosen; do
-            if [[ "$(runner_of "$target")" == "$runner" ]]; then echo "$runner $target"; fi
-        done
-    done | jq -Rcn '[inputs | split(" ")] | group_by(.[0]) | map({runner: .[0][0], targets: (map(.[1]) | join(" "))}) | {include: .}')
+    if [[ "$runners" == " $late" ]]; then late=''; fi
+    matrix=$(matrix_of release)
+    late_matrix=$(matrix_of late)
 
     # One version for every runner, even when a new one comes out meanwhile.
     if [[ "$ZANE_VERSION" == latest ]]; then
-        url=$(curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' \
-            https://github.com/zane-lang/zane/releases/latest)
-        ZANE_VERSION=${url##*/}
+        # The tests of a library run on macOS, though its archives are packed on Linux.
+        if [[ "$chosen" == *-macos* ]]; then runners="$runners macos-latest"; fi
+        ZANE_VERSION=$(newest_zane "$runners")
     fi
     [[ "$ZANE_VERSION" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || fail 'zane-version is not a version of zane, such as v0.27.'
-    { echo "tag=$TAG"; echo "zane-version=$ZANE_VERSION"; echo "targets=${chosen# }"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
+    {
+        echo "tag=$TAG"
+        echo "zane-version=$ZANE_VERSION"
+        echo "targets=${chosen# }"
+        echo "matrix=$matrix"
+        if [[ "$late_matrix" == '{"include":[]}' ]]; then late_matrix=''; fi
+        echo "late-matrix=$late_matrix"
+    } >> "$GITHUB_OUTPUT"
 }
 
 # Install the Debian packages APT_PACKAGES names, on Linux.
@@ -298,10 +361,17 @@ publish_programs() {
     publish_draft
 }
 
+# Add the archives in dist/, which a macOS runner built after the release was
+# published, to the release.
+attach_programs() {
+    VERSION=$TAG "$BASH" "$scripts/attach-assets.sh" dist/*
+}
+
 case "${1:-}" in
     plan | packages | pack | build) "$1" ;;
     test) run_tests ;;
     publish-library) publish_library ;;
     publish-programs) publish_programs ;;
+    attach-programs) attach_programs ;;
     *) echo "$usage" >&2; exit 1 ;;
 esac

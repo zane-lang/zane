@@ -62,6 +62,11 @@ private class ToolchainRegistry
     @downloads["#{base(tag)}/SHA256SUMS"] = "#{Zane::SHA256.hexdigest(bytes)}  #{name}\n".to_slice
     @latest = tag
   end
+
+  # Leaves the release *tag* with an archive for another host alone.
+  def withhold(tag : String) : Nil
+    @downloads["#{base(tag)}/SHA256SUMS"] = "#{"0" * 64}  #{asset(tag, "another-host")}\n".to_slice
+  end
 end
 
 private def with_toolchains(&)
@@ -248,11 +253,26 @@ describe Zane::Toolchain do
   it "reports releases without assets for the current host" do
     with_toolchains do |registry|
       registry.publish("v1.0")
-      registry.downloads["#{registry.base("v1.0")}/SHA256SUMS"] = "#{"0" * 64}  zane-compiler-v1.0-another-host.tar.gz\n".to_slice
+      registry.withhold("v1.0")
       status, _, error = toolchain_command("install")
       status.should eq 1
       error.should contain "no toolchain archive"
       Dir.children(Zane::Home.toolchains).should be_empty
+    end
+  end
+
+  it "installs the newest release that has an archive for the current host" do
+    with_toolchains do |registry|
+      registry.publish("v0.9")
+      registry.publish("v1.0")
+      registry.publish("v1.1")
+      registry.withhold("v1.1")
+      status, output, _ = toolchain_command("install")
+      status.should eq 0
+      output.should contain "Zane toolchain v1.0 is installed"
+      Dir.children(Zane::Home.toolchains).should eq ["v1.0"]
+      # A release named is never swapped for another.
+      toolchain_command("install", "v1.1")[2].should contain "no toolchain archive"
     end
   end
 
@@ -423,6 +443,23 @@ describe Zane::Toolchain do
         File.read(project / "zane.coda").should start_with "zane-version v1.10\nversion-pattern v*.+.++\n"
         File.read(project / "zane-lock.coda").should eq "zane-commit #{"b" * 40}\n\nresolutions [\n    key url commit\n]\n"
         Zane::CompilerRelease.installed(Zane::Home.toolchains).should eq({"v1.10" => "b" * 40})
+      end
+    end
+
+    it "passes over a newer release without an archive for this host, and never moves back" do
+      with_toolchains do |registry|
+        registry.publish("v1.0")
+        registry.publish("v1.1", "b" * 40)
+        registry.publish("v1.2", "c" * 40)
+        registry.withhold("v1.2")
+        project = toolchain_project(registry, "v1.0", "a" * 40)
+        toolchain_update(project)[1].should contain "Updated zane v1.0 -> v1.1"
+        registry.withhold("v1.1")
+        FileUtils.rm_rf(Zane::Home.toolchains)
+        status, _, error = toolchain_update(project)
+        status.should eq 1
+        error.should contain "compiler v1.2 has no toolchain archive"
+        Zane::Manifest.load(project).zane_version.should eq "v1.1"
       end
     end
 

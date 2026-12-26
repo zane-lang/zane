@@ -1,0 +1,50 @@
+# Tests and builds `zane` on macOS. ci.yml calls it for each push, and release.yml
+# for a release.
+name: macOS
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version embedded in a release binary
+        type: string
+        default: ''
+
+env:
+  ZANE_CLI_VERSION: ${{ inputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Install Devbox tools (latest Devbox CLI)
+        uses: jetify-com/devbox-install-action@05e954310554b6122a26b4880d69937f61b1eb2e # v0.16.0
+        with:
+          enable-cache: true
+      - run: devbox run -- bash test/install.sh
+      # The bash 3.2 of macOS runs the steps of the workflows for projects.
+      - run: /bin/bash test/next-version.sh
+      - run: /bin/bash test/project-release.sh
+      - run: /bin/bash test/attach-assets.sh
+      - run: devbox run -- just test
+      - run: devbox run -- just release
+      - name: Check the architecture
+        run: test "$(uname -m)" = arm64
+      - name: The binary links only system libraries
+        run: |
+          otool -L build/zane
+          ! otool -L build/zane | tail -n +2 | grep -v -e '^\s*/usr/lib/' -e '^\s*/System/'
+      - run: build/zane --version
+      - name: Check the release version
+        if: inputs.version != ''
+        run: test "$(build/zane --version)" = "zane $ZANE_CLI_VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zane-macos-arm64
+          path: build/zane

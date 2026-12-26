@@ -9,9 +9,21 @@ This repository has two GitHub Actions workflows that other repositories call:
 
 Both run one job on each of Linux x86-64, macOS on Apple Silicon and Windows
 x86-64, at the same time. Each job installs `zane` and the compiler that the
-project's `zane.coda` pins, checks their SHA-256, runs the project's tests and
-builds. When every job has succeeded, a last job publishes the release. When one
-fails, nothing is released.
+project's `zane.coda` pins, checks their SHA-256 and runs the project's tests.
+When the Linux and Windows jobs have succeeded, another job publishes the
+release. When one of them fails, nothing is released.
+
+The release does not wait for macOS, because GitHub is often short of macOS
+runners and a job can wait hours for one:
+
+- A library's archives for macOS are packed on Linux, so its release always has
+  them. The macOS job only runs the tests. When they fail, the run is marked as
+  failed and the release stays published.
+- A program is built for macOS on macOS. The workflow adds that archive to the
+  published release, and its checksum to `SHA256SUMS`, when the macOS job
+  succeeds. Until then, and for good when the job fails, the release has no
+  archive for macOS. **Re-run failed jobs** on the run tries again. A repository
+  with immutable releases refuses the added archive.
 
 ## A library
 
@@ -64,9 +76,8 @@ Then open **Actions → Release minor → Run workflow**. For a new major, open
 out the tag, as [below](#which-tag-a-release-gets), and
 
 1. packs the objects of the library packages with `zane pack`. The Linux job
-   packs for `x86_64-linux-gnu` and `aarch64-linux-gnu`, the macOS job for
-   `aarch64-macos` and `x86_64-macos`, and the Windows job for
-   `x86_64-windows-gnu`. The tests run on the three systems themselves, so
+   packs for `x86_64-linux-gnu`, `aarch64-linux-gnu`, `aarch64-macos` and
+   `x86_64-macos`, and the Windows job for `x86_64-windows-gnu`. The tests run on the three systems themselves, so
    nothing runs the objects for ARM64 Linux or Intel Macs;
 2. commits `zane-artifacts.coda` with the address and SHA-256 of each archive,
    on top of the commit it built;
@@ -163,8 +174,8 @@ a downloaded program.
 | `bump` | both | | `minor` or `major`: which part of the newest tag to raise |
 | `confirm` | both | | The tag of the new major, which `bump: major` needs |
 | `tag` | both | | The exact tag to release, in place of `bump` |
-| `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A runner with no target in the list does not run, and neither do its tests. A program can be built only for the systems of the three runners |
-| `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. The first release with `zane pack` is the oldest that a library can use |
+| `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A system with no target in the list runs no tests. A program released for macOS alone waits for macOS. A program can be built only for the systems of the three runners |
+| `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. `latest` is the newest release with a binary for every runner. The first release with `zane pack` is the oldest that a library can use |
 | `apt-packages` | both | | Debian packages that the Linux job installs, for the project's tests and C code |
 | `test-linux`, `test-macos`, `test-windows` | both | `zane test`, when the project has a `test/` | The shell command that tests the project on that system. bash runs it on Windows too. An empty one runs no test |
 | `arm64-headers` | library | | Names in `/usr/include` that the C code needs on ARM64 Linux, such as `X11`. The compiler then finds the x86-64 machine's copies of those headers and no other header of that machine, so name only headers that are the same on both architectures |
@@ -190,7 +201,7 @@ third workflow that the two call, as tessera does:
 ## Permissions
 
 The calling job has to grant `contents: write`, because a called workflow
-cannot have more rights than its caller. Only the last job uses it. The jobs that
+cannot have more rights than its caller. Only the jobs that publish the release and add the macOS archive use it. The jobs that
 run the project's own code read the repository and cannot write to it.
 
 `@main` gives a project each correction to the workflow, and trusts this
@@ -210,6 +221,9 @@ seconds of a run can leave one of these behind:
   by hand on the repository's releases page: the workflow creates the tag only
   after it uploaded every archive. For a program, delete the draft and re-run
   the failed jobs of that run, which keep its tag and commit.
+
+Two runs started at once work out the same tag. The later one stops when it
+comes to publish, and a new run takes the next tag.
 
 With `bump`, nothing newer is released while the newest tag has no published
 release.
