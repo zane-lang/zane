@@ -15,9 +15,9 @@ lists_binary() {
     awk -v name="$asset" '$2 == name { found = 1 } END { exit !found }' "$temp_dir/SHA256SUMS"
 }
 
-# The nine versions before $1, newest first, from the repository's tags.
+# The nine versions before $1, newest first, among the tags $2 that git listed.
 older_versions() {
-    git ls-remote --tags --refs "$repo" | awk -v latest="${1#v}" '
+    printf '%s\n' "$2" | awk -v latest="${1#v}" '
         BEGIN { split(latest, top, ".") }
         $2 ~ /^refs\/tags\/v(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$/ {
             split(substr($2, 12), at, ".")
@@ -71,8 +71,10 @@ main() {
     if [ "$latest" = true ] && ! lists_binary; then
         command -v git >/dev/null 2>&1 \
             || fail "the latest release, $version, has no $asset, and finding an older one requires git; install git, or name a version"
+        tags=$(git ls-remote --tags --refs "$repo") \
+            || fail "the latest release, $version, has no $asset, and git cannot list the older ones; check your connection, or name a version"
         found=
-        for older in $(older_versions "$version"); do
+        for older in $(older_versions "$version" "$tags"); do
             if fetch_checksums "$older" 2>/dev/null && lists_binary; then found=$older; break; fi
         done
         [ -n "$found" ] || fail "neither the latest release, $version, nor any of the nine before it has $asset"

@@ -43,6 +43,7 @@ SH
 cat > "$scratch/bin/git" <<'SH'
 #!/bin/sh
 [ "$*" = 'ls-remote --tags --refs https://github.com/zane-lang/zane' ] || exit 1
+[ -z "${ZANE_TEST_GIT_FAILURE:-}" ] || exit 128
 for tag in v0.0 v0.10 v0.11 v0.12 v0.9 v1.0 v0.x other; do printf '%040d\trefs/tags/%s\n' 0 "$tag"; done
 SH
 chmod +x "$scratch/bin/uname" "$scratch/bin/curl" "$scratch/bin/git"
@@ -121,6 +122,10 @@ v0.9/SHA256SUMS
 v0.0/SHA256SUMS
 v0.0/zane-macos-arm64'
 expect_failure v0.11
+export ZANE_TEST_GIT_FAILURE=1
+expect_failure
+grep -q 'git cannot list the older ones' "$scratch/output"
+unset ZANE_TEST_GIT_FAILURE
 mv "$scratch/fixtures/SHA256SUMS" "$scratch/checksums"
 expect_failure
 grep -q 'neither the latest release, v0.11, nor any of the nine before it has zane-macos-arm64' "$scratch/output"

@@ -173,7 +173,7 @@ jobs:
   publish:
     needs: [plan, build]
     runs-on: ubuntu-latest
-    # Two runs at once can take the same tag, and the later one then stops here.
+    # Two runs at once can take the same tag, and the second run then stops here.
     # The group holds this job alone, since a run can stay open for hours after
     # its release while a macOS job waits for a runner.
     concurrency:

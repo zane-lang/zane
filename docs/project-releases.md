@@ -10,22 +10,22 @@ This repository has two GitHub Actions workflows that other repositories call:
 Both run one job on each of Linux x86-64, macOS on Apple Silicon and Windows
 x86-64, at the same time. Each job installs `zane` and the compiler that the
 project's `zane.coda` pins, checks their SHA-256 and runs the project's tests.
-When the Linux and Windows jobs have succeeded, another job publishes the
-release. When one of them fails, nothing is released.
+When the Linux and Windows jobs that the chosen `targets` need have succeeded,
+another job publishes the release. When one of them fails, nothing is released.
 
 The release does not wait for macOS, because GitHub is often short of macOS
 runners and a job can wait hours for one:
 
 - A library's archives for macOS are packed on Linux, so its release always has
-  them. The macOS job only runs the tests, on
-  the library's source and not on the packed archives. When they fail, the run is marked as
-  failed and the release stays published.
+  them. The macOS job only runs the tests, on the library's source and not on the
+  packed archives. When they fail, the run is marked as failed and the release
+  stays published.
 - A program is built for macOS on macOS. The workflow adds that archive to the
   published release, and its checksum to `SHA256SUMS`, when the macOS job
   succeeds. Until then, and for good when the job fails, the release has no
-  archive for macOS. To build it again, use
-  **Re-run failed jobs** on the run. GitHub refuses the added archive in a
-  repository with immutable releases.
+  archive for macOS. To build it again, use **Re-run failed jobs** on the run.
+  GitHub refuses the added archive in a repository with immutable releases. A
+  program released for macOS alone waits for its macOS job.
 
 ## A library
 
@@ -178,7 +178,7 @@ a downloaded program.
 | `confirm` | both | | The tag of the new major, which `bump: major` needs |
 | `tag` | both | | The exact tag to release, in place of `bump` |
 | `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A system with no target in the list runs no tests. A program released for macOS alone waits for macOS. A program can be built only for the systems of the three runners |
-| `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. `latest` is the newest release with a binary for every runner. The first release with `zane pack` is the oldest that a library can use |
+| `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. `latest` is the newest release with a binary for every runner, among the latest release and the nine before it. When none of the ten has them all, it is the latest release, and the job without a binary fails. The first release with `zane pack` is the oldest that a library can use |
 | `apt-packages` | both | | Debian packages that the Linux job installs, for the project's tests and C code |
 | `test-linux`, `test-macos`, `test-windows` | both | `zane test`, when the project has a `test/` | The shell command that tests the project on that system. bash runs it on Windows too. An empty one runs no test |
 | `arm64-headers` | library | | Names in `/usr/include` that the C code needs on ARM64 Linux, such as `X11`. The compiler then finds the x86-64 machine's copies of those headers and no other header of that machine, so name only headers that are the same on both architectures |

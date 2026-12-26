@@ -76,7 +76,8 @@ module Zane
         sums = Path[Dir.tempdir] / "zane-sums-#{Random::Secure.hex(8)}"
         begin
           download.call("#{repository}/releases/download/#{tag}/SHA256SUMS", sums)
-          File.read(sums).includes?(asset.call(tag))
+          SHA256.listed(File.read(sums), asset.call(tag))
+          true
         rescue UserError
           false
         ensure

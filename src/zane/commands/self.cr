@@ -55,7 +55,7 @@ module Zane::Commands
       in .current?
         output.puts "zane #{result.tag} is already installed at #{path}; nothing changed."
       in .newer?
-        output.puts "This zane, #{SelfUpdate.current}, is newer than #{result.tag}, the latest release with a binary for this system; " \
+        output.puts "This zane, #{SelfUpdate.current}, is newer than the published release #{result.tag}; " \
                     "nothing changed. Run `zane self update #{result.tag}` to install it anyway."
       end
     end

@@ -463,6 +463,32 @@ describe Zane::Toolchain do
       end
     end
 
+    it "keeps the installed compiler when no newer release has an archive for this host" do
+      with_toolchains do |registry|
+        registry.publish("v1.0")
+        project = toolchain_project(registry, "v1.0", "a" * 40)
+        toolchain_update(project)[0].should eq 0
+        (1..10).each do |minor|
+          registry.publish("v1.#{minor}", "b" * 40)
+          registry.withhold("v1.#{minor}")
+        end
+        status, output, error = toolchain_update(project)
+        {status, error}.should eq({0, ""})
+        output.should contain "nothing changed"
+      end
+    end
+
+    it "refuses to move back when the project's release is newer than every published one" do
+      with_toolchains do |registry|
+        registry.publish("v1.0")
+        project = toolchain_project(registry, "v1.5", "b" * 40)
+        status, _, error = toolchain_update(project)
+        status.should eq 1
+        error.should contain "has no release of major 1 from v1.5 on"
+        Zane::Manifest.load(project).zane_version.should eq "v1.5"
+      end
+    end
+
     it "moves to another major only when the release is named" do
       with_toolchains do |registry|
         registry.publish("v1.0")

@@ -108,8 +108,9 @@ zane --version
 Compiler releases are packaged for Linux x86_64, macOS (Apple Silicon and
 Intel) and Windows x86_64. Each compiler release includes everything needed
 to build programs for all three systems, so you don't install a C compiler or
-LLVM yourself. A release's macOS archives are added after it is published, so on
-a Mac `zane toolchain install` can take the release before the latest.
+LLVM yourself. The macOS archives are built after a release is published, and a
+release stays without them when that build fails. On a Mac,
+`zane toolchain install` therefore installs the newest release that has one.
 
 ## Your first project
 
