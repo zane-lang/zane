@@ -17,13 +17,13 @@ echo "$*" >> "$LOG"
 [[ -z "$FAIL_AT" || "$*" != *"$FAIL_AT"* ]] || { echo 'HTTP 500' >&2; exit 1; }
 if [[ "$1" == release ]]; then
     case "$2" in
-        create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]]; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
+        create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]] || exit 1; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
         upload)
             if [[ "${*: -1}" == --clobber ]]; then
-                [[ "$(cat "$RELEASES/$TAG/state")" == public ]]; cp "$4" "$RELEASES/$TAG/"; exit
+                [[ "$(cat "$RELEASES/$TAG/state")" == public ]] || exit 1; cp "$4" "$RELEASES/$TAG/"; exit
             fi
-            [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
-        edit) [[ "$*" == "release edit $TAG --draft=false${LATEST:+ --latest=$LATEST}" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
+            [[ "$(cat "$RELEASES/$TAG/state")" == draft ]] || exit 1; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
+        edit) [[ "$*" == "release edit $TAG --draft=false${LATEST:+ --latest=$LATEST}" ]] || exit 1; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
         delete) mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG" "$RELEASES-deleted/" ;;
         *) exit 9 ;;
     esac
@@ -53,7 +53,7 @@ case "$url" in
     releases/assets/*) # The id of a file is its name here. Only a renamed file has a name in the body.
         name=$(field '.name // ""')
         if [[ -n "$name" ]]; then
-            [[ ! -e "$RELEASES/$TAG/$name" ]]; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES/$TAG/$name"
+            [[ ! -e "$RELEASES/$TAG/$name" ]] || exit 1; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES/$TAG/$name"
         else
             mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES-deleted/"
         fi

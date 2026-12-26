@@ -699,10 +699,14 @@ describe Zane::Commands do
   it "keeps no record of a build whose source changed while it ran" do
     with_project do |root, log|
       source = root / "bin" / "demo" / "main.zn"
+      # A record also needs the other files of the project to be older than the
+      # command, and the test has only just written them.
+      backdate(root)
       # A time after the build's start, as a change during the build has.
       File.utime(Time.utc + 1.hour, Time.utc + 1.hour, source)
       zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
       File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_false
+      backdate(root)
       File.utime(Time.utc - 1.hour, Time.utc - 1.hour, source)
       zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
       File.exists?(root / "out" / "run" / "demo#{EXE}.kept").should be_true

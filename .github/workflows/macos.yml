@@ -1,8 +1,10 @@
-# Tests and builds `zane` on macOS. ci.yml calls it for each push, and release.yml
-# for a release.
+# Tests and builds `zane` on macOS, on the same events as ci.yml. release.yml
+# calls it too, and does not wait for it.
 name: macOS
 
 on:
+  push:
+  pull_request:
   workflow_call:
     inputs:
       version:
@@ -18,6 +20,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
