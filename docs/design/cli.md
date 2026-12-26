@@ -628,7 +628,7 @@ of a tag with `git ls-remote`. It never calls GitHub's API, which limits the
 calls one address makes, since CI machines share addresses. A release is
 published before its macOS archives are built, and stays without them when
 their build fails. So when the latest release's `SHA256SUMS` lists no archive
-for the host, installation tries the ten releases before it, listed with
+for the host, installation tries the nine releases before it, listed with
 `git ls-remote`, and takes the newest that has one. A release that is named is
 never swapped for another. It
 downloads the selected GitHub Release archive for the CLI's host and verifies

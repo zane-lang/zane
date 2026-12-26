@@ -91,7 +91,7 @@ module Zane::Commands
       end
       progress.step("Finding the newest release for #{Zane::Toolchain.host}")
       found = Archive.newest_with(CompilerRelease::URL, candidates, ->(tag : String) { Zane::Toolchain.asset(tag) })
-      progress.done("The newest release for #{Zane::Toolchain.host} is #{found || newest}")
+      progress.done(found ? "The newest release for #{Zane::Toolchain.host} is #{found}" : "Found no release for #{Zane::Toolchain.host}")
       found || newest
     end
 

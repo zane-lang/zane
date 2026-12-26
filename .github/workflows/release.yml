@@ -110,6 +110,7 @@ jobs:
   attach-macos:
     needs: [prepare, publish, macos]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     env:

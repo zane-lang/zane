@@ -18,7 +18,11 @@ echo "$*" >> "$LOG"
 if [[ "$1" == release ]]; then
     case "$2" in
         create) [[ "$3" == "$TAG" && " $* " == *' --draft '* ]]; mkdir "$RELEASES/$TAG"; echo draft > "$RELEASES/$TAG/state" ;;
-        upload) [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
+        upload)
+            if [[ "${*: -1}" == --clobber ]]; then
+                [[ "$(cat "$RELEASES/$TAG/state")" == public ]]; cp "$4" "$RELEASES/$TAG/"; exit
+            fi
+            [[ "$(cat "$RELEASES/$TAG/state")" == draft ]]; shift 3; cp "$@" "$RELEASES/$TAG/" ;;
         edit) [[ "$*" == "release edit $TAG --draft=false${LATEST:+ --latest=$LATEST}" ]]; g rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; echo public > "$RELEASES/$TAG/state" ;;
         delete) mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG" "$RELEASES-deleted/" ;;
         *) exit 9 ;;
@@ -40,6 +44,12 @@ done
 field() { jq -r "$1" <<< "$body"; }
 case "$url" in
     'releases?per_page=100') ls "$RELEASES" | jq -Rn '[inputs | {tag_name: .}]' ;;
+    releases/tags/*)
+        for file in "$RELEASES/${url##*/}"/*; do
+            [[ "${file##*/}" != state ]] || continue
+            if command -v sha256sum > /dev/null; then sum=$(sha256sum < "$file"); else sum=$(shasum -a 256 < "$file"); fi
+            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{name: $name, digest: $digest}'
+        done | jq -s '{assets: .}' ;;
     git/matching-refs/tags/*) { g for-each-ref --format='%(refname)' | grep "^refs/tags/${url##*/}" || true; } | jq -Rn '[inputs | {ref: .}]' ;;
     commits/tags/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{commit}")" '{sha: $sha}' ;;
     compare/*)
@@ -356,6 +366,12 @@ test "$(cat "$RELEASES/v1.2/SHA256SUMS")" = "$(sum_of "$RELEASES/v1.2/$archive.t
 tar -xzf "$RELEASES/v1.2/$archive.tar.gz"
 test "$(ls "$archive")" = $'synth.so\ntool'
 test -x "$archive/tool"
+# The macOS archive is added to the published release, with its checksum.
+rm -rf dist && mkdir dist
+echo mac > dist/shapes-aarch64-macos.tar.gz
+passes attach-programs
+test "$(cat "$RELEASES/v1.2/SHA256SUMS")" = "$(sum_of dist/shapes-aarch64-macos.tar.gz)  shapes-aarch64-macos.tar.gz
+$(sum_of "$RELEASES/v1.2/$archive.tar.gz")  $archive.tar.gz"
 # shellcheck disable=SC2016 # The step expands these.
 PACKAGE='mkdir "$PACKAGE_DIR/synth.clap"; mv "$PACKAGE_DIR/synth.so" "$PACKAGE_DIR/synth.clap/$TARGET"' program
 tar -xzf "dist/$archive.tar.gz"

@@ -64,10 +64,10 @@ module Zane
 
     # How many releases `newest_with` tries, so that it ends soon when no release
     # has the file.
-    TRIED = 10
+    TRIED = 9
 
     # The first of the release *tags*, newest first, whose `SHA256SUMS` lists the
-    # file that *asset* names for a tag, or nil when none of the first ten does. A
+    # file that *asset* names for a tag, or nil when none of the first nine does. A
     # release is published before its macOS files are built, and can stay without
     # them. A tag whose checksums cannot be downloaded, such as one without a
     # release, is passed over.

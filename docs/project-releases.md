@@ -17,7 +17,8 @@ The release does not wait for macOS, because GitHub is often short of macOS
 runners and a job can wait hours for one:
 
 - A library's archives for macOS are packed on Linux, so its release always has
-  them. The macOS job only runs the tests. When they fail, the run is marked as
+  them. The macOS job only runs the tests, on
+  the library's source and not on the packed archives. When they fail, the run is marked as
   failed and the release stays published.
 - A program is built for macOS on macOS. The workflow adds that archive to the
   published release, and its checksum to `SHA256SUMS`, when the macOS job
@@ -122,7 +123,8 @@ creates tags has to let the workflow create this one.
 Take the two files above and call `program-release.yml` instead. The workflow runs
 `zane build` on each runner and publishes one archive for each system, a
 `.tar.gz` or, for Windows, a `.zip`, named after the repository and the target,
-such as `hello-aarch64-macos.tar.gz`. It adds a `SHA256SUMS` file, and tags the commit it
+such as `hello-aarch64-macos.tar.gz`. It adds a `SHA256SUMS` file (the macOS
+archive and its checksum follow later, as above), and tags the commit it
 built. The tag may exist already on that commit, so a workflow that runs when a
 tag is pushed can call it with `tag: ${{ github.ref_name }}` in place of `bump`.
 

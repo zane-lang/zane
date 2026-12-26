@@ -169,7 +169,7 @@ describe Zane::SelfUpdate do
       registry.publish("v0.2")
       status, output, _ = self_update
       status.should eq 0
-      output.should contain "newer than the latest release, v0.2; nothing changed"
+      output.should contain "newer than v0.2, the latest release with a binary for this system; nothing changed"
       File.read(registry.executable).should eq "old zane"
     end
   end
@@ -189,7 +189,7 @@ describe Zane::SelfUpdate do
       # A release named is never swapped for another.
       self_update("v0.11")[2].should contain "zane v0.11 has no #{ASSET}; choose another release"
     end
-    {"v0.8" => "already installed", "v0.9" => "newer than the latest release, v0.8"}.each do |current, message|
+    {"v0.8" => "already installed", "v0.9" => "newer than v0.8, the latest release with a binary for this system"}.each do |current, message|
       with_cli_releases(current) do |registry|
         registry.publish("v0.8")
         registry.publish("v0.10", sums: "#{"0" * 64}  other\n")

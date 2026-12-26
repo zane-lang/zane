@@ -65,7 +65,7 @@ tag or binaries.
 passed as its argument (`sh -s -- v0.0`) installs that version. Without a tag,
 it installs the latest release. When that has no binary for the system, as
 before the macOS binary is added, it installs the newest release that has one,
-among the nine before it.
+among the nine before it. Finding that one requires git.
 `install.ps1` (Windows) verifies the binary's SHA-256, installs into
 `%LOCALAPPDATA%\Programs\Zane\bin`, and adds that folder to the user `Path`
 and the current terminal's; `-Version v0.0` chooses a version and

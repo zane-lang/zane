@@ -8,7 +8,8 @@
 # GitHub's own record of each file, so a run that failed while it replaced
 # SHA256SUMS is repaired by the next.
 #
-# The script runs in the bash 3.2 of macOS too.
+# The script runs in the bash 3.2 of macOS too. zane-lang/compiler holds a copy,
+# .github/scripts/attach-assets; change both together.
 set -euo pipefail
 
 fail() { echo "::error::$*" >&2; exit 1; }

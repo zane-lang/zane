@@ -69,6 +69,8 @@ main() {
     # can lack it. The newest release before it that has one is then installed.
     fetch_checksums "$version" || fail 'cannot download release checksums'
     if [ "$latest" = true ] && ! lists_binary; then
+        command -v git >/dev/null 2>&1 \
+            || fail "the latest release, $version, has no $asset, and finding an older one requires git; install git, or name a version"
         found=
         for older in $(older_versions "$version"); do
             if fetch_checksums "$older" 2>/dev/null && lists_binary; then found=$older; break; fi
