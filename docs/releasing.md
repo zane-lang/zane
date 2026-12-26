@@ -31,8 +31,8 @@ published release and its checksum to `SHA256SUMS`
 runner, the release stays without a macOS binary. To build it again, use
 **Re-run failed jobs**.
 
-Two runs started at once work out the same version. The second run stops
-when it comes to publish.
+Of two runs started at once, the run that comes to publish first releases its
+commit. The other run stops, because its version is taken or no longer the next.
 
 ## Maintaining an older major
 
@@ -54,9 +54,10 @@ same tag again. No newer version is released while the newest tag has no
 published release. A tag pointing elsewhere, or a draft
 or published release for that tag, is refused.
 
-If uploading fails, inspect and finish the draft, or remove the draft before
-retrying the failed job. Keep the draft's tag; never replace a published version's
-tag or binaries.
+If uploading fails, delete the draft, keep its tag, and use **Re-run failed
+jobs**. Publishing the draft by hand leaves out the macOS binary, because the job
+that adds it runs only after the job that publishes. Never replace a published
+version's tag or binaries.
 
 ## How the installers work
 

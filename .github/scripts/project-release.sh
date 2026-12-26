@@ -277,12 +277,23 @@ create_ref() {
     gh api --method POST "repos/$GH_REPO/git/refs" --silent -f ref="refs/tags/$TAG" -f sha="$1"
 }
 
+# With BUMP, refuse a tag that is no longer the next, since another release can
+# have come out while this one was built.
+check_next() {
+    local reuse=true next
+    [[ -n "${BUMP:-}" ]] || return 0
+    if [[ "$KIND" == library ]]; then reuse=false; fi
+    next=$(REUSE_TAG=$reuse "$BASH" "$scripts/next-version.sh")
+    [[ "$next" == "$TAG" ]] || fail "The next release is $next by now, not $TAG. Start a new run."
+}
+
 # Commit zane-artifacts.coda with a row for each archive in archives/, tag that
 # commit and publish the archives. GitHub creates the commit, so no
 # credentials are written to the disk.
 publish_library() {
     local target name digest rows='' tree commit branch
     check_tag
+    check_next
     mkdir dist
     for target in $TARGETS; do
         digest=$(sha256 "archives/$target.tar.gz")
@@ -348,6 +359,7 @@ build() {
 publish_programs() {
     local file digest commit
     check_tag
+    check_next
     for file in dist/*; do
         digest=$(sha256 "$file")
         echo "$digest  ${file##*/}"

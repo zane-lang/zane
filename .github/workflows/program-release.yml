@@ -162,7 +162,7 @@ jobs:
   publish:
     needs: [plan, build]
     runs-on: ubuntu-latest
-    # Two runs at once can take the same tag, and the second run then stops here.
+    # Of two runs at once, the run that comes here second stops.
     # The group holds this job alone, since a run can stay open for hours after
     # its release while a macOS job waits for a runner.
     concurrency:
@@ -176,6 +176,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.plan.outputs.tag }}
       BUMP: ${{ inputs.bump }}
+      CONFIRM: ${{ inputs.confirm }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Fetch this workflow's scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

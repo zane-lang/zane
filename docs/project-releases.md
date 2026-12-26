@@ -225,8 +225,8 @@ seconds of a run can leave one of these behind:
   after it uploaded every archive. For a program, delete the draft and re-run
   the failed jobs of that run, which keep its tag and commit.
 
-Two runs started at once work out the same tag. The second run stops when it
-comes to publish, and a new run takes the next tag.
+Of two runs started at once, the run that comes to publish first releases its
+commit. The other run stops, and a new run takes the next tag.
 
 With `bump`, nothing newer is released while the newest tag has no published
 release.

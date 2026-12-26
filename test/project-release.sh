@@ -48,7 +48,7 @@ case "$url" in
         for file in "$RELEASES/${url##*/}"/*; do
             [[ "${file##*/}" != state ]] || continue
             if command -v sha256sum > /dev/null; then sum=$(sha256sum < "$file"); else sum=$(shasum -a 256 < "$file"); fi
-            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{name: $name, digest: $digest}'
+            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{name: $name, digest: $digest, state: "uploaded"}'
         done | jq -s '{assets: .}' ;;
     git/matching-refs/tags/*) { g for-each-ref --format='%(refname)' | grep "^refs/tags/${url##*/}" || true; } | jq -Rn '[inputs | {ref: .}]' ;;
     commits/tags/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{commit}")" '{sha: $sha}' ;;
@@ -279,11 +279,28 @@ done < <(sed '1,2d;$d' "$scratch/artifacts")
 test "$count" = 5
 test "$(cat "$RELEASES/v1.2/state")" = public
 
+# A release named v1.1 comes before, from a commit before the source.
+earlier() {
+    git -C "$ORIGIN" tag v1.1 "$(git -C "$ORIGIN" commit-tree -m earlier "$GITHUB_SHA^{tree}")"
+    mkdir "$RELEASES/v1.1"
+}
 library
+earlier
 BUMP=minor LATEST=true passes publish-library
+# An older major is released from its own branch.
 library
+earlier
 git -C "$ORIGIN" tag v2.0
-BUMP=minor LATEST=false passes publish-library
+mkdir "$RELEASES/v2.0"
+git -C "$ORIGIN" branch v1
+GITHUB_REF=refs/heads/v1 BUMP=minor LATEST=false passes publish-library
+# A major that came out while this minor was built stops it.
+library
+earlier
+git -C "$ORIGIN" tag v2.0 v1.1
+mkdir "$RELEASES/v2.0"
+BUMP=minor refuses 'The next release is v2.1 by now, not v1.2' publish-library
+test ! -e "$RELEASES/v1.2"
 # A tag that exists although its request failed keeps the draft it needs.
 library
 LOST=1 refuses 'The tag v1.2 may exist' publish-library
