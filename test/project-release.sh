@@ -48,8 +48,16 @@ case "$url" in
         for file in "$RELEASES/${url##*/}"/*; do
             [[ "${file##*/}" != state ]] || continue
             if command -v sha256sum > /dev/null; then sum=$(sha256sum < "$file"); else sum=$(shasum -a 256 < "$file"); fi
-            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{name: $name, digest: $digest, state: "uploaded"}'
+            jq -n --arg name "${file##*/}" --arg digest "sha256:${sum%% *}" '{id: $name, name: $name, digest: $digest, state: "uploaded"}'
         done | jq -s '{assets: .}' ;;
+    releases/assets/*) # The id of a file is its name here. Only a renamed file has a name in the body.
+        name=$(field '.name // ""')
+        if [[ -n "$name" ]]; then
+            [[ ! -e "$RELEASES/$TAG/$name" ]]; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES/$TAG/$name"
+        else
+            mkdir -p "$RELEASES-deleted"; mv "$RELEASES/$TAG/${url##*/}" "$RELEASES-deleted/"
+        fi
+        echo '{}' ;;
     git/matching-refs/tags/*) { g for-each-ref --format='%(refname)' | grep "^refs/tags/${url##*/}" || true; } | jq -Rn '[inputs | {ref: .}]' ;;
     commits/tags/*) jq -n --arg sha "$(g rev-parse "${url##*/}^{commit}")" '{sha: $sha}' ;;
     compare/*)
@@ -99,7 +107,7 @@ cat > "$scratch/bin/curl" <<'SH'
 for url; do :; done
 case "$url" in
     */zane/releases/latest) printf 'https://github.com/zane-lang/zane/releases/tag/v0.11' ;;
-    */v0.9/SHA256SUMS) exit 22 ;;
+    */v0.9/SHA256SUMS) printf '\n%s' "${NO_RELEASE:-404}"; exit 22 ;;
     */SHA256SUMS)
         echo '0  zane-linux-x86_64'; echo '0  zane-windows-x86_64.exe'
         if [[ "$url" == */"${MACOS_SINCE:-v0.8}"/* ]]; then echo '0  zane-macos-arm64'; fi ;;
@@ -179,12 +187,18 @@ test "$(targets_of late-matrix)" = 'macos-latest zane-late-macos-latest: aarch64
 KIND=program TARGETS=aarch64-macos passes plan
 test "$(targets_of matrix)" = 'macos-latest zane-release-macos-latest: aarch64-macos'
 grep -Fxq 'late-matrix=' "$GITHUB_OUTPUT"
+: > "$GITHUB_OUTPUT"
+WAIT_FOR_MACOS=true KIND=program TARGETS='x86_64-linux-gnu aarch64-macos' passes plan
+test "$(targets_of matrix)" = "macos-latest zane-release-macos-latest: aarch64-macos
+ubuntu-latest zane-release-ubuntu-latest: x86_64-linux-gnu"
+grep -Fxq 'late-matrix=' "$GITHUB_OUTPUT"
 # `latest` is the newest zane with a binary for every runner, or the latest when
 # there is none.
 zane_for() { : > "$GITHUB_OUTPUT"; ZANE_VERSION=latest TARGETS=$1 passes plan; sed -n 's/^zane-version=//p' "$GITHUB_OUTPUT"; }
 test "$(zane_for x86_64-linux-gnu)" = v0.11
 test "$(zane_for 'x86_64-linux-gnu aarch64-macos')" = v0.8
 test "$(MACOS_SINCE=v9 zane_for 'x86_64-linux-gnu aarch64-macos')" = v0.11
+NO_RELEASE=503 ZANE_VERSION=latest TARGETS=aarch64-macos refuses 'Cannot download the checksums of zane v0.9' plan
 for tag in 1.2 v1 v1.2.3 v1.x; do TAG=$tag refuses "does not fit the project's version-pattern, v*.+" plan; done
 # shellcheck disable=SC2016 # The tag is meant to stay unexpanded.
 for tag in '' 'v1.2 x' 'v1.2/../x' '$(touch pwned)' -v1 $'v1.2\nv1.3'; do TAG=$tag refuses 'The tag is not a version' plan; done

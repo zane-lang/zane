@@ -4,9 +4,9 @@ set -eu
 
 fail() { printf 'zane: %s\n' "$*" >&2; exit 1; }
 
-# Download the checksums of the release $1.
+# Download the checksums of the release $1, and print the HTTP status.
 fetch_checksums() {
-    curl -fsSL --proto '=https' --proto-redir '=https' \
+    curl -fsSL --proto '=https' --proto-redir '=https' -w '%{http_code}' \
         "$repo/releases/download/$1/SHA256SUMS" -o "$temp_dir/SHA256SUMS"
 }
 
@@ -67,7 +67,7 @@ main() {
     trap 'exit 1' HUP INT TERM
     # A release is published before its macOS binary is built, so the latest
     # release can lack it. The newest release before it that has one is then installed.
-    fetch_checksums "$version" || fail 'cannot download release checksums'
+    fetch_checksums "$version" > /dev/null || fail 'cannot download release checksums'
     if [ "$latest" = true ] && ! lists_binary; then
         command -v git >/dev/null 2>&1 \
             || fail "the latest release, $version, has no $asset, and finding an older one requires git; install git, or name a version"
@@ -75,7 +75,11 @@ main() {
             || fail "the latest release, $version, has no $asset, and git cannot list the older ones; check your connection, or name a version"
         found=
         for older in $(older_versions "$version" "$tags"); do
-            if fetch_checksums "$older" 2>/dev/null && lists_binary; then found=$older; break; fi
+            if status=$(fetch_checksums "$older" 2>/dev/null); then
+                if lists_binary; then found=$older; break; fi
+            elif [ "$status" != 404 ]; then # A tag without a release gives 404.
+                fail "cannot download the checksums of $older; check your connection, or name a version"
+            fi
         done
         [ -n "$found" ] || fail "neither the latest release, $version, nor any of the nine before it has $asset"
         printf 'zane %s has no %s, so zane %s is installed\n' "$version" "$asset" "$found"

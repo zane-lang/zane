@@ -92,7 +92,8 @@ module Zane::Commands
       return candidates.first if installed.has_key?(candidates.first)
       progress.step("Finding the newest release for #{Zane::Toolchain.host}")
       newer = candidates.take_while { |tag| !installed.has_key?(tag) }
-      found = Archive.newest_with(CompilerRelease::URL, newer, ->(tag : String) { Zane::Toolchain.asset(tag) }) ||
+      found = Archive.newest_with(CompilerRelease::URL, newer, ->(tag : String) { Zane::Toolchain.asset(tag) },
+        limit: Archive::TRIED + 1) ||
               candidates.find { |tag| installed.has_key?(tag) }
       progress.done(found ? "The newest release for #{Zane::Toolchain.host} is #{found}" : "Found no release for #{Zane::Toolchain.host}")
       found || candidates.first

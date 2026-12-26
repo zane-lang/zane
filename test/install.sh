@@ -35,7 +35,9 @@ case "$url" in
     https://github.com/zane-lang/zane/releases/download/v0.1[01]/SHA256SUMS)
         printf '%064d  zane-linux-x86_64\n' 0 > "$out" ;;
     https://github.com/zane-lang/zane/releases/download/v0.0/*)
+        [ -e "$ZANE_TEST_FIXTURES/${url##*/}" ] || { printf 404; exit 22; }
         cp "$ZANE_TEST_FIXTURES/${url##*/}" "$out" ;;
+    */SHA256SUMS) printf %s "${ZANE_TEST_STATUS:-404}"; exit 22 ;;
     *) exit 22 ;;
 esac
 SH
@@ -126,6 +128,10 @@ export ZANE_TEST_GIT_FAILURE=1
 expect_failure
 grep -q 'git cannot list the older ones' "$scratch/output"
 unset ZANE_TEST_GIT_FAILURE
+export ZANE_TEST_STATUS=503
+expect_failure
+grep -q 'cannot download the checksums of v0.9' "$scratch/output"
+unset ZANE_TEST_STATUS
 mv "$scratch/fixtures/SHA256SUMS" "$scratch/checksums"
 expect_failure
 grep -q 'neither the latest release, v0.11, nor any of the nine before it has zane-macos-arm64' "$scratch/output"

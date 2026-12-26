@@ -41,7 +41,7 @@ private def with_cli_releases(current : String = "v0.1", &)
   executable, installed, check = Zane::SelfUpdate.executable, Zane::SelfUpdate.current, Zane::SelfUpdate.check
   Zane::Archive.download = ->(url : String, path : Path) {
     registry.fetched << url
-    File.write(path, registry.downloads[url]? || raise Zane::UserError.new("404 #{url}"))
+    File.write(path, registry.downloads[url]? || raise Zane::Archive::Missing.new("404 #{url}"))
     nil
   }
   redirect, size = Zane::Archive.redirect, Zane::Archive.size

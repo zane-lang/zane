@@ -28,6 +28,10 @@ on:
         description: The targets to release for, separated by spaces
         type: string
         default: x86_64-linux-gnu aarch64-macos x86_64-windows-gnu
+      wait-for-macos:
+        description: Whether the release waits for its macOS archive, which a repository with immutable releases needs
+        type: boolean
+        default: false
       apt-packages:
         description: Debian packages that the project's tests and C code need on Linux, separated by spaces
         type: string
@@ -91,6 +95,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
           TARGETS: ${{ inputs.targets }}
+          WAIT_FOR_MACOS: ${{ inputs.wait-for-macos }}
           ZANE_VERSION: ${{ inputs.zane-version }}
         run: bash "$RUNNER_TEMP/zane-release/.github/scripts/project-release.sh" plan
 

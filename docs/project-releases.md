@@ -24,8 +24,9 @@ runners and a job can wait hours for one:
   published release, and its checksum to `SHA256SUMS`, when the macOS job
   succeeds. Until then, and for good when the job fails, the release has no
   archive for macOS. To build it again, use **Re-run failed jobs** on the run.
-  GitHub refuses the added archive in a repository with immutable releases. A
-  program released for macOS alone waits for its macOS job.
+  A program released for macOS alone waits for its macOS job. GitHub adds no file
+  to a published release in a repository with immutable releases, so set
+  `wait-for-macos: true` there.
 
 ## A library
 
@@ -179,6 +180,7 @@ a downloaded program.
 | `tag` | both | | The exact tag to release, in place of `bump` |
 | `targets` | both | a library: the five targets above; a program: `x86_64-linux-gnu aarch64-macos x86_64-windows-gnu` | The targets to release for, separated by spaces. A system with no target in the list runs no tests. A program released for macOS alone waits for macOS. A program can be built only for the systems of the three runners |
 | `zane-version` | both | `latest` | The release of `zane` that builds the project, such as `v0.28`. `latest` is the newest release with a binary for every runner, among the latest release and the nine before it. When none of the ten has them all, it is the latest release, and the job without a binary fails. The first release with `zane pack` is the oldest that a library can use |
+| `wait-for-macos` | program | `false` | Whether the release waits for its macOS archive. A repository with immutable releases needs `true` |
 | `apt-packages` | both | | Debian packages that the Linux job installs, for the project's tests and C code |
 | `test-linux`, `test-macos`, `test-windows` | both | `zane test`, when the project has a `test/` | The shell command that tests the project on that system. bash runs it on Windows too. An empty one runs no test |
 | `arm64-headers` | library | | Names in `/usr/include` that the C code needs on ARM64 Linux, such as `X11`. The compiler then finds the x86-64 machine's copies of those headers and no other header of that machine, so name only headers that are the same on both architectures |

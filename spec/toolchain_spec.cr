@@ -76,7 +76,7 @@ private def with_toolchains(&)
   download, resolve = Zane::Archive.download, Zane::Toolchain.resolve
   Zane::Archive.download = ->(url : String, path : Path) {
     registry.fetched << url
-    File.write(path, registry.downloads[url]? || raise Zane::UserError.new("404 #{url}"))
+    File.write(path, registry.downloads[url]? || raise Zane::Archive::Missing.new("404 #{url}"))
     nil
   }
   redirect, size = Zane::Archive.redirect, Zane::Archive.size
@@ -475,6 +475,37 @@ describe Zane::Toolchain do
         status, output, error = toolchain_update(project)
         {status, error}.should eq({0, ""})
         output.should contain "nothing changed"
+      end
+    end
+
+    it "finds the release nine before the newest" do
+      with_toolchains do |registry|
+        registry.publish("v1.0")
+        project = toolchain_project(registry, "v1.0", "a" * 40)
+        toolchain_update(project)[0].should eq 0
+        (1..10).each { |minor| registry.publish("v1.#{minor}", "b" * 40) }
+        (2..10).each { |minor| registry.withhold("v1.#{minor}") }
+        toolchain_update(project)[1].should contain "v1.1"
+        Zane::Manifest.load(project).zane_version.should eq "v1.1"
+      end
+    end
+
+    it "does not take a release whose checksums fail to download for one without an archive" do
+      with_toolchains do |registry|
+        registry.publish("v1.0")
+        registry.publish("v1.1", "b" * 40)
+        registry.publish("v1.2", "c" * 40)
+        registry.withhold("v1.2")
+        project = toolchain_project(registry, "v1.0", "a" * 40)
+        download = Zane::Archive.download
+        Zane::Archive.download = ->(url : String, path : Path) {
+          raise Zane::UserError.new("cannot download #{url}") if url.ends_with?("v1.1/SHA256SUMS")
+          download.call(url, path)
+        }
+        status, _, error = toolchain_update(project)
+        status.should eq 1
+        error.should contain "v1.1/SHA256SUMS"
+        Zane::Manifest.load(project).zane_version.should eq "v1.0"
       end
     end
 

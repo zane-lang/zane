@@ -10,7 +10,7 @@ usage='usage: project-release.sh plan|packages|test|pack|publish-library|build|p
 
 scripts=$(cd "$(dirname "$0")" && pwd)
 
-fail() { echo "::error::$*"; exit 1; }
+fail() { echo "::error::$*" >&2; exit 1; }
 
 sha256() {
     local sum
@@ -77,8 +77,12 @@ check_tag() {
 # systems of the runners $2.
 serves() {
     local sums runner asset
-    sums=$(curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-        "https://github.com/zane-lang/zane/releases/download/$1/SHA256SUMS") || return 1
+    # The last line is the HTTP status. A tag without a release gives 404.
+    if ! sums=$(curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -w '\n%{http_code}' \
+        "https://github.com/zane-lang/zane/releases/download/$1/SHA256SUMS"); then
+        [[ "${sums##*$'\n'}" == 404 ]] || fail "Cannot download the checksums of zane $1."
+        return 1
+    fi
     for runner in $2; do
         case "$runner" in
             macos-*) asset=zane-macos-arm64 ;;
@@ -130,7 +134,7 @@ matrix_of() {
 # Check what can be checked before any runner builds, and write the outputs
 # `tag`, `zane-version`, `targets`, `matrix` and `late-matrix`. The release does
 # not wait for the runners of `late-matrix`, which is empty when macOS is the
-# only system the project releases for.
+# only system the project releases for, or when WAIT_FOR_MACOS is true.
 plan() {
     local pattern shape known target runner chosen='' runners='' late=macos-latest reuse=true matrix late_matrix
     if [[ -n "${BUMP:-}" ]]; then
@@ -168,7 +172,7 @@ plan() {
         case " $runners " in *" $runner "*) ;; *) runners="$runners $runner" ;; esac
     done
     [[ -n "$chosen" ]] || fail 'targets names no target.'
-    if [[ "$runners" == " $late" ]]; then late=''; fi
+    if [[ "$runners" == " $late" || "${WAIT_FOR_MACOS:-}" == true ]]; then late=''; fi
     matrix=$(matrix_of release)
     late_matrix=$(matrix_of late)
 
