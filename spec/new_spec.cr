@@ -606,19 +606,42 @@ describe Zane::Commands::New do
     end
   end
 
-  it "refuses a name that another of the template's packages has" do
+  it "gives a program the name of one of the template's library packages, but not of another program" do
     with_tmp do |tmp|
       std = copy_std("two-#{Random::Secure.hex(4)}")
       dir = File.join(STD_ROOT, Path[std].basename)
-      Dir.mkdir_p(File.join(dir, "templates", "app", "lib", "engine"))
-      File.write(File.join(dir, "templates", "app", "lib", "engine", "engine.zn"), "package engine;\n")
-      git("add", "-A", dir: dir)
-      git("commit", "-q", "-m", "two packages", dir: dir)
-      git("tag", "v0.11", dir: dir)
-      expect_raises(Zane::UserError, "bin/engine/ has the name of the library package lib/engine/") do
-        new_project([(tmp / "engine").to_s, "--template", "app"], url: std)
+      {"lib/engine/engine.zn" => "package engine;\n", "bin/tool/main.zn" => "package tool;\n"}.each do |path, text|
+        file = File.join(dir, "templates", "app", path)
+        Dir.mkdir_p(File.dirname(file))
+        File.write(file, text)
       end
-      File.exists?(tmp / "engine").should be_false
+      File.write(File.join(dir, "templates", "app", "bin", "app", "main.zn"), "package app;\n\nimport engine;\n")
+      git("add", "-A", dir: dir)
+      git("commit", "-q", "-m", "more packages", dir: dir)
+      git("tag", "v0.11", dir: dir)
+      new_project([(tmp / "engine").to_s, "--template", "app", "--no-git"], url: std)
+      File.read(tmp / "engine" / "bin" / "engine" / "main.zn").should eq "package engine;\n\nimport engine;\n"
+      File.read(tmp / "engine" / "lib" / "engine" / "engine.zn").should eq "package engine;\n"
+      expect_raises(Zane::UserError, "already has a package bin/tool/") do
+        new_project([(tmp / "tool").to_s, "--template", "app"], url: std)
+      end
+      File.exists?(tmp / "tool").should be_false
+    end
+  end
+
+  it "renames both packages of a template that has a program and a library package of its name" do
+    with_tmp do |tmp|
+      std = copy_std("both-#{Random::Secure.hex(4)}")
+      dir = File.join(STD_ROOT, Path[std].basename)
+      Dir.mkdir_p(File.join(dir, "templates", "app", "lib", "app"))
+      File.write(File.join(dir, "templates", "app", "lib", "app", "app.zn"), "package app;\n")
+      File.write(File.join(dir, "templates", "app", "bin", "app", "main.zn"), "package app;\n\nimport app;\n\nInt four() => app$four();\n")
+      git("add", "-A", dir: dir)
+      git("commit", "-q", "-m", "both packages", dir: dir)
+      git("tag", "v0.11", dir: dir)
+      new_project([(tmp / "sketch").to_s, "--template", "app", "--no-git"], url: std)
+      File.read(tmp / "sketch" / "bin" / "sketch" / "main.zn").should eq "package sketch;\n\nimport sketch;\n\nInt four() => sketch$four();\n"
+      File.read(tmp / "sketch" / "lib" / "sketch" / "sketch.zn").should eq "package sketch;\n"
     end
   end
 end

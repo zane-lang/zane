@@ -102,6 +102,14 @@ module Zane
       top_libs.map { |l| {l.name, l} }
     end
 
+    # The path the compiler knows *program* by among the project's packages:
+    # its name, or `bin.<name>` when `lib/` has a top-level package of that
+    # name. No subpackage has the path `bin.<name>` then, since a subpackage's
+    # name differs from every top-level library package's.
+    def program_id(program : Program) : String
+      lib?(program.name) ? "bin.#{program.name}" : program.name
+    end
+
     # What a test package imports of its own project: every top-level
     # library package and, for a nested one, the subpackage it tests (§7.3).
     def test_imports(test : Test) : Array({String, Lib})
@@ -188,11 +196,6 @@ module Zane
       tops = top_libs.map(&.name)
       if tops.includes?(Project::TEST_PACKAGE)
         raise UserError.new("lib/test/ cannot be a library package: `test` is the name every test package declares")
-      end
-      @programs.each do |p|
-        if tops.includes?(p.name)
-          raise UserError.new("bin/#{p.name}/ has the name of the library package lib/#{p.name}/; a program's name differs from every top-level library package's")
-        end
       end
       @libs.reject(&.top?).each do |l|
         if tops.includes?(l.name)
