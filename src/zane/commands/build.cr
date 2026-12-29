@@ -209,10 +209,11 @@ module Zane::Commands
     # packages.md §6.1, §8.4); `Graph#objects` says how the cache keeps them.
     private def program_build(program : Layout::Program) : Array(String)
       g = graph
+      id = layout.program_id(program)
       own = layout.program_imports.map { |path, target| {path, target.path} }
-      flags = Compiler.root_flags(true) + region_flags + build_argument_flags + ["--package", "#{program.name}=#{program.dir}"] + library_flags(g) +
-              g.import_flags(program.name, own + g.shelf_imports(g.direct))
-      import_limited(flags, program.name, program.name)
+      flags = Compiler.root_flags(true) + region_flags + build_argument_flags + ["--package", "#{id}=#{program.dir}"] + library_flags(g) +
+              g.import_flags(id, own + g.shelf_imports(g.direct))
+      import_limited(flags, id, program.name)
     end
 
     # A test build: the test package first, the root, importing what a user

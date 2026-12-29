@@ -132,8 +132,8 @@ spec fixes the pattern when the project is created
 **What `new` writes** is a copy of the template with these changes:
 
 - **The package named like the template gets the project's name.** `new`
-  renames its directory in `lib/` or `bin/`, its test package's directory, and
-  the source file `<template>.zn` in either. In every source file it rewrites
+  renames its directory in `lib/`, `bin/` or both, its test package's directory, and
+  the source file `<template>.zn` in each. In every source file it rewrites
   the `package`, `import` and `export` lines that name the package, and the
   qualifier `<template>$` in a file whose import allows it. It leaves strings
   and comments as they are, and a subpackage that has the template's name.
@@ -590,8 +590,7 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   then the shelf's name, such as `std.core`
   ([§8](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#8-importing-a-dependencys-shelves)).
   Two dependencies may therefore ship shelves of one name, and a shelf may
-  share its name with a package of the project; only the project's own
-  packages keep distinct names. Two keys of the project's own manifest may
+  share its name with a package of the project. Two keys of the project's own manifest may
   name one version of one dependency when both have the same `from`, since a
   program links one copy of a version.
 
@@ -754,6 +753,12 @@ which only `zane` reads off the directories, so the contract is:
   **`--package STAMPPATH=DIR`** gives it its stamp as well: the pinned tag,
   `%`, the identity hash of its URL and `%`
   ([`dependencies.md` §6.1](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#61-placeholder-prefix-rewriting)).
+  A program or plugin package's path is its name, or `bin.<name>` when `lib/`
+  has a top-level package of the same name, so that the compiler tells the two
+  apart: `bin/math/` beside `lib/math/` is `--package bin.math=DIR`, and its
+  `import math` is `--import bin.math:math=math`. No subpackage has the path
+  `bin.math` then, since a subpackage's name differs from every top-level
+  library package's.
   A package with a stamp is known by its stamped path, so each version of a
   project is a set of packages of its own. The compiler compiles the packages
   without a stamp with the first package, and takes a package with a stamp as compiled

@@ -191,7 +191,6 @@ describe Zane::Layout do
       {"lib/stray.zn" => ""} => "is directly in lib/",
       {"bin/demo/main.zn" => "", "bin/demo/part/x.zn" => ""} => "is in a subdirectory of bin/demo/",
       {"lib/math/m.zn" => "", "test/math/opengl/main.zn" => ""} => "test/math/opengl/ tests no subpackage",
-      {"lib/math/m.zn" => "", "bin/math/main.zn" => ""} => "bin/math/ has the name of the library package",
       {"lib/test/t.zn" => ""} => "lib/test/ cannot be a library package",
       {"lib/math/m.zn" => "", "lib/gui/g.zn" => "", "lib/gui/math/x.zn" => ""} => "a subpackage's name differs",
       {"lib/gui/g.zn" => "", "lib/gui/_x/x.zn" => ""} => "only a top-level library package's name may start with `_`",
@@ -324,6 +323,19 @@ describe Zane::Commands do
         "--import test:_shaders=_shaders --import test:gui=gui --import test:math=math --import test:opengl=gui.opengl",
         "--check --root --package test=#{root / "test" / "math"} #{libs} " \
         "--import test:_shaders=_shaders --import test:gui=gui --import test:math=math",
+      ]
+    end
+  end
+
+  it "lets a program share its name with a top-level library package, and import it" do
+    files = {"lib/math/math.zn" => "package math;\n", "bin/math/main.zn" => "package math;\n\nimport math;\n", "bin/demo/main.zn" => "package demo;\n"}
+    with_project(files) do |root, log|
+      zane(Zane::Commands::Check, [] of String, root).should eq({0, "", ""})
+      library = "--package math=#{root / "lib" / "math"}"
+      logged(log).should eq [
+        "--check --no-root #{library} --import math:math=math",
+        "--check --root --package demo=#{root / "bin" / "demo"} #{library} --import demo:math=math",
+        "--check --root --package bin.math=#{root / "bin" / "math"} #{library} --import bin.math:math=math",
       ]
     end
   end
