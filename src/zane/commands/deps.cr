@@ -461,7 +461,7 @@ module Zane::Commands
     end
 
     private def options(p : OptionParser) : Nil
-      p.on("--target TRIPLE", "A target to fetch for, instead of the host; may be repeated") { |v| @targets << v }
+      p.on("--target TRIPLE", "A target to fetch for, instead of the host; may be repeated") { |v| @targets << triple(v) }
       build_argument_option(p)
     end
 

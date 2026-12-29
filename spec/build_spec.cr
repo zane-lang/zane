@@ -656,7 +656,7 @@ describe Zane::Commands do
       File.read(root / "tier").should eq (root / "out" / "run" / "x86_64-windows-msvc" / "demo.tier1.dll").to_s
       built(log).first.should start_with "--build #{root / "out" / "run" / "x86_64-windows-msvc" / "demo.exe"} "
       File.delete(log)
-      zane(Zane::Commands::Run, ["--target", Zane::Target::HOST], root)[0].should eq 0
+      zane(Zane::Commands::Run, ["--target", "x86_64-windows-msvc", "--target", Zane::Target::HOST], root)[0].should eq 0
       built(log).first.should start_with "--build #{root / "out" / "run" / "demo#{EXE}"} --tiered --root "
     end
   end

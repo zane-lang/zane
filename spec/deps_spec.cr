@@ -984,6 +984,9 @@ describe "zane build" do
       zane(["build", "--target", "riscv64-linux-gnu"], project)[0].should eq 0
       registry.fetched.should be_empty
       File.read_lines(log).last.should contain "--target riscv64-linux-gnu --optimize"
+      expect_raises(Zane::UserError, "`x86_64/linux-gnu` is not a target triple") do
+        zane(["fetch", "--target", "x86_64/linux-gnu"], project)
+      end
     end
   end
 

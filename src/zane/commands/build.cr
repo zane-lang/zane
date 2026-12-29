@@ -621,7 +621,7 @@ module Zane::Commands
     private def options(p : OptionParser) : Nil
       p.on("--target TRIPLE", "The target to build for, instead of the host") do |v|
         target = triple(v)
-        @target = target unless target == Target::HOST
+        @target = target == Target::HOST ? nil : target
       end
       build_argument_option(p)
     end
