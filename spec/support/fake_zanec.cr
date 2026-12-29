@@ -68,8 +68,8 @@ require "../../src/zane/target"
 #   `ZANE_TIER_UP`, which `zane` sets for each program it runs.
 # - Run as the program that `--build` produced, it prints its arguments and
 #   exits with `FAKE_PROGRAM_STATUS`. With `FAKE_PROGRAM_TIER` set, it first
-#   waits for the file `ZANE_TIER_UP` names, unless its path is spelled as
-#   Windows spells it, and writes that name to `FAKE_PROGRAM_TIER`, with
+#   waits for the file `ZANE_TIER_UP` names, unless it is under
+#   `\\wsl.localhost`, which only Windows opens, and writes that name to `FAKE_PROGRAM_TIER`, with
 #   `WSLENV` on a second line when that is set.
 
 # The `archive` rows with a URL that apply to this run's target: each one's
@@ -265,7 +265,7 @@ else
   if tier = ENV["FAKE_PROGRAM_TIER"]?
     library = ENV["ZANE_TIER_UP"]? || ""
     deadline = Time.instant + 10.seconds
-    until library.empty? || library.includes?('\\') || File.exists?(library) || Time.instant > deadline
+    until library.empty? || library.starts_with?("\\\\wsl.localhost\\") || File.exists?(library) || Time.instant > deadline
       sleep 10.milliseconds
     end
     File.write(tier, [library, ENV["WSLENV"]?].compact.join('\n'))
