@@ -302,6 +302,9 @@ an x86-64 program through Rosetta, WSL starts a Windows program, and Linux
 starts a foreign program through Wine or QEMU once `binfmt_misc` is set up for
 it. Only the system can answer that, so `zane` builds the program first, and
 when the system refuses to start it, the error names `zane build --target T`.
+From WSL, `zane` lists `ZANE_TIER_UP` in `WSLENV`, since WSL passes a Windows
+program no other variable, and spells the library's path as Windows does, so
+the program finds its tier 1.
 The host's own triple has the same effect as no `--target`. Each target keeps its
 own program, tier 1 and record, so switching between targets builds nothing
 again. The dependencies' objects are linked for the target too (§3.1), so `run`
