@@ -12,7 +12,8 @@ require "../../src/zane/target"
 # - Run as a compiler (any run given `--package`), it appends its arguments
 #   to the file `FAKE_ZANEC_LOG` names and exits with `FAKE_ZANEC_STATUS`.
 #   Besides that:
-#   - `--build OUT` copies the fake compiler itself to OUT.
+#   - `--build OUT` copies the fake compiler itself to OUT, or, with
+#     `FAKE_NO_PROGRAM` set, writes nothing, so no program can start.
 #   - `--object OUT` writes its arguments to OUT. With `FAKE_ZANEC_C` set, it
 #     also writes beside OUT what a package's C adds: `STEM.c.0.o` and
 #     `STEM.c.hashes`. With `FAKE_ZANEC_ARGUMENTS` set and a
@@ -229,7 +230,7 @@ elsif ARGV.includes?("--package")
   end
   if i = ARGV.index("--build")
     ENV["FAKE_WARNING"]?.try { |text| STDERR.puts text }
-    File.copy(Process.executable_path.not_nil!, ARGV[i + 1])
+    File.copy(Process.executable_path.not_nil!, ARGV[i + 1]) unless ENV["FAKE_NO_PROGRAM"]?
   end
   if i = ARGV.index("--library")
     File.write(ARGV[i + 1], "library")

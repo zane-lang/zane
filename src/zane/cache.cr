@@ -147,8 +147,8 @@ module Zane
     def artifact(src : Path, target : String) : {String, String}
       path = src / ARTIFACTS
       unless File.file?(path)
-        raise UserError.new("#{@url} #{@tag} publishes no prebuilt objects: it has no #{ARTIFACTS}. " \
-                            "To compile it here, set its `from` to `source`")
+        raise NoTarget.new("#{@url} #{@tag} publishes no prebuilt objects: it has no #{ARTIFACTS}. " \
+                           "To compile it here, set its `from` to `source`")
       end
       Coda::Doc.parse_file(path) do |doc|
         table = doc.root["artifacts"]?.try(&.as?(Coda::Table))
@@ -174,8 +174,8 @@ module Zane
       raise UserError.new("#{path}: #{error.message}")
     end
 
-    # A valid artifact manifest that lists no objects for the target asked
-    # for, as distinct from one that is malformed.
+    # A release with no artifact manifest, or a valid one that lists no
+    # objects for the target asked for, as distinct from one that is malformed.
     class NoTarget < UserError
     end
 

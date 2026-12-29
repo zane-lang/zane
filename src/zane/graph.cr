@@ -384,6 +384,18 @@ module Zane
       end
     end
 
+    # The releases that publish no objects for *target*, of those a build that
+    # reaches *packages* links.
+    def without_objects(target : String, packages : Set(String)) : Array(Package)
+      linked.select do |p|
+        next false if !p.from.release? || reached(p, packages).empty?
+        p.entry.not_nil!.artifact(p.layout.root, target)
+        false
+      rescue CacheEntry::NoTarget
+        true
+      end
+    end
+
     # The library packages of *package* that are among *packages*.
     private def reached(package : Package, packages : Set(String)) : Array(Layout::Lib)
       package.layout.libs.select { |l| packages.includes?(package.id(l)) }

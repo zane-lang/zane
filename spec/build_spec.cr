@@ -34,12 +34,16 @@ class BrokenIO < IO
   end
 end
 
-PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED FAKE_NO_ARGUMENTS_FILE)
+PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED FAKE_NO_ARGUMENTS_FILE FAKE_NO_PROGRAM)
 
 # Where tier 1 of a program built into *path* goes (Commands::ProjectCommand#tier_library).
 TIER = {{ flag?(:win32) ? ".dll" : flag?(:darwin) ? ".dylib" : ".so" }}
 
 EXE = {{ flag?(:win32) ? ".exe" : "" }}
+
+# A target other than the host whose programs and libraries are named as the
+# host can start and load them. Windows starts only a file named `.exe`.
+OTHER_TARGET = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
 
 # A project of one program, bin/demo/, unless *files* lays out others: each
 # a path from the root and what the file holds.
@@ -614,6 +618,59 @@ describe Zane::Commands do
         "--tier-up #{library} #{flags}",
       ]
       File.read(root / "tier").should eq library.to_s
+    end
+  end
+
+  it "runs a program built for another target, both tiers, from a directory of its own" do
+    with_project do |root, log|
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      target = OTHER_TARGET
+      library = "demo.tier1#{Zane::Target.library_extension(target)}"
+      backdate(root)
+      zane(Zane::Commands::Run, ["demo", "--target", target, "--", "a"], root).should eq({0, "program ran with [a]\n", ""})
+      dir = root / "out" / "run" / target
+      flags = "--target #{target} --root --package demo=#{root / "bin" / "demo"} --import demo:demo=demo"
+      logged(log).sort.should eq [
+        "--build #{dir / "demo#{EXE}"} --tiered #{flags}",
+        "--tier-up #{dir / library} #{flags}",
+      ]
+      # Each target keeps its own program and record.
+      File.delete(log)
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      built(log).should eq ["--build #{root / "out" / "run" / "demo#{EXE}"} --tiered --root --package demo=#{root / "bin" / "demo"} --import demo:demo=demo"]
+      File.delete(log)
+      zane(Zane::Commands::Run, ["--target", target], root)[0].should eq 0
+      zane(Zane::Commands::Run, [] of String, root)[0].should eq 0
+      logged(log).should be_empty
+      # Tier 1 of an unchanged program is built for its target too.
+      File.delete(dir / library)
+      zane(Zane::Commands::Run, ["--target", target], root)[0].should eq 0
+      logged(log).should eq ["--tier-up #{dir / library} #{flags}"]
+    end
+  end
+
+  it "names a program and its tier 1 as the target does, and treats the host's own target as none" do
+    with_project do |root, log|
+      ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+      zane(Zane::Commands::Run, ["--target", "x86_64-windows-msvc"], root)[0].should eq 0
+      File.read(root / "tier").should eq (root / "out" / "run" / "x86_64-windows-msvc" / "demo.tier1.dll").to_s
+      built(log).first.should start_with "--build #{root / "out" / "run" / "x86_64-windows-msvc" / "demo.exe"} "
+      File.delete(log)
+      zane(Zane::Commands::Run, ["--target", "x86_64-windows-msvc", "--target", Zane::Target::HOST], root)[0].should eq 0
+      built(log).first.should start_with "--build #{root / "out" / "run" / "demo#{EXE}"} --tiered --root "
+    end
+  end
+
+  it "says why a program for another target may not start, and refuses what is no target" do
+    with_project do |root, log|
+      ENV["FAKE_NO_PROGRAM"] = "1"
+      error = expect_raises(Zane::UserError, "`zane build --target riscv64-linux-gnu` builds it to run on another") do
+        zane(Zane::Commands::Run, ["--target", "riscv64-linux-gnu"], root)
+      end
+      error.message.not_nil!.should start_with "cannot run #{root / "out" / "run" / "riscv64-linux-gnu" / "demo"}: "
+      expect_raises(Zane::UserError, "`../x` is not a target triple") do
+        zane(Zane::Commands::Run, ["--target", "../x"], root)
+      end
     end
   end
 

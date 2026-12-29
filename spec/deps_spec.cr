@@ -976,7 +976,7 @@ describe "zane build" do
     end
   end
 
-  it "builds for a target no release lists, which `run` would refuse" do
+  it "builds for a target no release lists, which `run` refuses" do
     with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
@@ -984,6 +984,74 @@ describe "zane build" do
       zane(["build", "--target", "riscv64-linux-gnu"], project)[0].should eq 0
       registry.fetched.should be_empty
       File.read_lines(log).last.should contain "--target riscv64-linux-gnu --optimize"
+      expect_raises(Zane::UserError, "`x86_64/linux-gnu` is not a target triple") do
+        zane(["fetch", "--target", "x86_64/linux-gnu"], project)
+      end
+    end
+  end
+
+  it "fetches the objects a program links for each target, and notes a release that has none" do
+    with_registry do |registry, project, log|
+      target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
+      registry.publish("math", "v1.0", target: target)
+      registry.publish("shapes", "v1.0")
+      registry.publish("checks", "v1.0", target: target)
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      zane(["add", registry.url("checks"), "--test"], project)[0].should eq 0
+      Dir.mkdir_p(project / "test" / "app")
+      File.write(project / "test" / "app" / "main.zn", "package test;\n")
+      zane(["fetch", "--target", target], project).should eq({0, "Fetched 3 packages for #{target}.\n", ""})
+      # `test` builds for the host alone, so what only it links is left out.
+      registry.fetched.should eq ["https://downloads.example.com/math-v1.0.tar.gz"]
+      File.read_lines(log).count { |l| l.starts_with?("--no-root --object ") && l.includes?(" --target #{target} ") }.should eq 1
+      registry.downloads.clear
+      zane(["run", "--target", target], project)[0].should eq 0
+
+      zane(["add", registry.url("shapes")], project)[0].should eq 0
+      status, _, error = zane(["fetch", "--target", target], project)
+      status.should eq 0
+      error.should contain "zane: note: #{registry.url("shapes")} v1.0 has no prebuilt objects for #{target}"
+      registry.fetched.size.should eq 1
+    end
+  end
+
+  it "leaves out of another target's objects what only a plugin reaches, and a release with no artifact manifest" do
+    with_registry do |registry, project, log|
+      target = "riscv64-linux-gnu"
+      ENV["FAKE_REACHED"] = ENV["FAKE_ROOT_KIND"] = "1"
+      registry.publish("math", "v1.0")
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      File.write(project / "zane.coda", File.read(project / "zane.coda").sub("source", "release"))
+      File.write(project / "bin" / "app" / "main.zn", "package app;\nimport util.util$;\nUnit main() {}\n")
+      Dir.mkdir_p(project / "bin" / "plug")
+      File.write(project / "bin" / "plug" / "plug.zn", "package plug;\nimport math.math$;\n")
+      status, _, error = zane(["fetch", "--target", target], project)
+      status.should eq 0
+      error.scan(/zane: note: (\S+) /).map(&.[1]).should eq [registry.url("util")]
+      registry.fetched.should be_empty
+    end
+  end
+
+  it "links a dependency's objects for the target `run` names" do
+    with_registry do |registry, project, log|
+      target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
+      registry.publish("math", "v1.0", target: target)
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      zane(["run", "--target", target], project)[0].should eq 0
+      lines = File.read_lines(log)
+      lines.find!(&.starts_with?("--no-root --object ")).should contain " --target #{target} "
+      program = lines.find!(&.starts_with?("--build "))
+      program.should start_with "--build #{project / "out" / "run" / target / "app#{program_suffix}"} --tiered --target #{target} --root "
+      program.should contain "--link #{entry("math", "v1.0") / "build" / target}"
+      expect_raises(Zane::UserError, "has no prebuilt objects for loongarch64-linux-gnu") do
+        zane(["run", "--target", "loongarch64-linux-gnu"], project)
+      end
     end
   end
 
