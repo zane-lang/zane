@@ -987,6 +987,33 @@ describe "zane build" do
     end
   end
 
+  it "fetches the objects a program links for each target, and notes a release that has none" do
+    with_registry do |registry, project, log|
+      target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
+      registry.publish("math", "v1.0", target: target)
+      registry.publish("shapes", "v1.0")
+      registry.publish("checks", "v1.0", target: target)
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      zane(["add", registry.url("checks"), "--test"], project)[0].should eq 0
+      Dir.mkdir_p(project / "test" / "app")
+      File.write(project / "test" / "app" / "main.zn", "package test;\n")
+      zane(["fetch", "--target", target], project).should eq({0, "Fetched 3 packages for #{target}.\n", ""})
+      # `test` builds for the host alone, so what only it links is left out.
+      registry.fetched.should eq ["https://downloads.example.com/math-v1.0.tar.gz"]
+      File.read_lines(log).count { |l| l.starts_with?("--no-root --object ") && l.includes?(" --target #{target} ") }.should eq 1
+      registry.downloads.clear
+      zane(["run", "--target", target], project)[0].should eq 0
+
+      zane(["add", registry.url("shapes")], project)[0].should eq 0
+      status, _, error = zane(["fetch", "--target", target], project)
+      status.should eq 0
+      error.should contain "zane: note: #{registry.url("shapes")} v1.0 has no prebuilt objects for #{target}"
+      registry.fetched.size.should eq 1
+    end
+  end
+
   it "links a dependency's objects for the target `run` names" do
     with_registry do |registry, project, log|
       target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}

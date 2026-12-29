@@ -447,9 +447,10 @@ module Zane::Commands
 
   # `zane fetch [--target T ...] [--build-argument A ...]` (§3): everything
   # the project's builds need before they compile, for each target, so that builds can
-  # then run offline. Only `run` and `test` link dependencies' objects, and those
-  # are fetched, or compiled, for the host alone, so the first
-  # `run --target` may still need to be online. A dependency whose `comptime` calls read the build's
+  # then run offline. Only `run` and `test` link dependencies' objects, which are
+  # fetched, or compiled, for each target too: for the host, those that any
+  # program or test package links, and for another target, those of the
+  # programs alone, since `test` builds for the host. A dependency whose `comptime` calls read the build's
   # arguments is compiled with those given here, and a build reuses it only
   # when the build is given the same `--build-argument` values.
   class Fetch < ProjectCommand
@@ -478,23 +479,43 @@ module Zane::Commands
       # What the builds of programs, those of plugins and the check of the
       # library packages reach.
       program, plugin, library = Set(String).new, Set(String).new, Set(String).new
+      # What the programs that `run` can build reach.
+      runnable = Set(String).new
       builds = checked_flags.map do |what, flags|
         narrow(flags).tap do |narrowed|
           status = check_unlisted(what, narrowed)
           return status unless status == 0
           reached = what == LIBRARIES ? library : plugins.includes?(what) ? plugin : program
           reached.concat(Reached.packages(narrowed))
+          runnable.concat(Reached.packages(narrowed)) if what.starts_with?("bin/") && !plugins.includes?(what)
         end
       end
       program.concat(library - plugin)
       packages = program | plugin
       targets.each do |target|
-        test_graph.objects(target, compiler, program, arguments: @build_arguments) if target == Target::HOST
+        if target == Target::HOST
+          test_graph.objects(target, compiler, program, arguments: @build_arguments)
+        else
+          objects_for(target, runnable)
+        end
         builds.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
       end
       0
+    end
+
+    # Fetches or compiles the objects that `run --target` links into programs
+    # that reach *packages*. A release that publishes none for *target* is
+    # noted rather than refused, since `build` compiles it from source.
+    private def objects_for(target : String, packages : Set(String)) : Nil
+      missing = graph.without_objects(target, packages)
+      missing.each do |p|
+        @error.puts "zane: note: #{p.url} #{p.tag} has no prebuilt objects for #{target}, so `zane build --target #{target}` " \
+                    "can use it, and `zane run --target #{target}` cannot"
+      end
+      left = packages - missing.flat_map { |p| p.layout.libs.map { |l| p.id(l) } }.to_set
+      graph.objects(target, compiler, left, arguments: @build_arguments)
     end
   end
 
