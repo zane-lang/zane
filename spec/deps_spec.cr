@@ -976,7 +976,7 @@ describe "zane build" do
     end
   end
 
-  it "builds for a target no release lists, which `run` would refuse" do
+  it "builds for a target no release lists, which `run` refuses" do
     with_registry do |registry, project, log|
       registry.publish("math", "v1.0")
       zane(["add", registry.url("math")], project)[0].should eq 0
@@ -984,6 +984,25 @@ describe "zane build" do
       zane(["build", "--target", "riscv64-linux-gnu"], project)[0].should eq 0
       registry.fetched.should be_empty
       File.read_lines(log).last.should contain "--target riscv64-linux-gnu --optimize"
+    end
+  end
+
+  it "links a dependency's objects for the target `run` names" do
+    with_registry do |registry, project, log|
+      target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
+      registry.publish("math", "v1.0", target: target)
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      zane(["run", "--target", target], project)[0].should eq 0
+      lines = File.read_lines(log)
+      lines.find!(&.starts_with?("--no-root --object ")).should contain " --target #{target} "
+      program = lines.find!(&.starts_with?("--build "))
+      program.should start_with "--build #{project / "out" / "run" / target / "app#{program_suffix}"} --tiered --target #{target} --root "
+      program.should contain "--link #{entry("math", "v1.0") / "build" / target}"
+      expect_raises(Zane::UserError, "has no prebuilt objects for loongarch64-linux-gnu") do
+        zane(["run", "--target", "loongarch64-linux-gnu"], project)
+      end
     end
   end
 

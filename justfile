@@ -14,19 +14,24 @@ export CRYSTAL_LIBRARY_PATH := build_dir + path_sep + `crystal env CRYSTAL_LIBRA
 # on Alpine. Windows and macOS link the system libraries dynamically.
 static := if os() == "macos" { "" } else { "--static" }
 
+# Has Crystal start a program with `execve`. glibc's `execvpe`, which it would
+# use, gives a program that the system cannot start to `/bin/sh` as a script,
+# such as one `zane run --target` built for another system. musl's does not.
+flags := "-Dexecvpe_impl"
+
 default:
 	@just --list
 
 # Builds a development binary at build/zane.
 build: coda
-	crystal build src/zane.cr -o build/zane
+	crystal build src/zane.cr -o build/zane {{ flags }}
 
 # Builds the binary that is published: optimised, without debug information.
 release: coda
-	crystal build src/zane.cr -o build/zane --release --no-debug {{ static }}
+	crystal build src/zane.cr -o build/zane --release --no-debug {{ flags }} {{ static }}
 
 test: coda
-	crystal spec
+	crystal spec {{ flags }}
 
 fmt:
 	crystal tool format src spec

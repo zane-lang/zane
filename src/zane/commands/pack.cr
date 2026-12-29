@@ -6,7 +6,6 @@ require "../compiler_release"
 require "../errors"
 require "../git"
 require "../home"
-require "../package_url"
 require "../progress"
 require "../sha256"
 require "../target"
@@ -27,11 +26,7 @@ module Zane::Commands
     end
 
     private def options(p : OptionParser) : Nil
-      p.on("--target TRIPLE", "The target to build for, instead of the host") do |target|
-        # The target names a file and is an argument of the compiler.
-        raise UserError.new("`#{target}` is not a target triple") if !PackageUrl.safe?(target) || target.starts_with?('-')
-        @target = target
-      end
+      p.on("--target TRIPLE", "The target to build for, instead of the host") { |v| @target = triple(v) }
     end
 
     def run : Int32

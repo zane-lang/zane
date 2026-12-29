@@ -274,10 +274,10 @@ its publisher's arguments, so `run` and `test` compile it from source instead. W
 none given, nothing is passed, so a compiler released before `comptime`
 still builds the project.
 
-### 2.4 `zane run [PROGRAM] [--build-argument A ...] [-- ARGS]`
+### 2.4 `zane run [PROGRAM] [--target T] [--build-argument A ...] [-- ARGS]`
 
-Builds a program package for the host into `out/run/<name>`, then runs it with
-`ARGS` and exits with its status. In a project with several programs, you name
+Builds a program package for the host, or for the target `--target` names, into
+`out/run/<name>`, then runs it with `ARGS` and exits with its status. In a project with several programs, you name
 the program to run. A plugin package (§2.3) is no program to run: `run` leaves
 the project's plugin packages out when it is given no name, and refuses one
 that is named. `run` uses the build that gives the program's result
@@ -287,12 +287,25 @@ soonest, counting the build and the run together: the compiler's tiered build
 linked. The optimized build, tier 1, starts at the same moment in the
 background, so the two builds do not compete for the processor. `ZANE_TIER_UP`
 names tier 1's library beside the program, `<name>.tier1.so`
-(`.dylib` on macOS, `.dll` on Windows). Tier 0 moves each of its functions to
+(`.dylib` for macOS, `.dll` for Windows). Tier 0 moves each of its functions to
 tier 1 once that library is there, so a short program never waits for the
 optimizer and a long one finishes on optimized code. A tier-1 build still
 going when the program ends is stopped, and what an earlier run left beside
 the program is removed before the build. The program behaves the same either
 way, so only its speed differs from the program `build` makes.
+
+`--target T` builds both tiers for another target, spelled as `build` takes it
+(§2.3), into `out/run/<target>/`, and starts the program on this machine. The
+system must be able to start a program for that target: macOS on ARM64 starts
+an x86-64 program through Rosetta, WSL starts a Windows program, and Linux
+starts a foreign program through Wine or QEMU once `binfmt_misc` is set up for
+it. Only the system can answer that, so `zane` builds the program first, and
+when the system refuses to start it, the error names `zane build --target T`.
+The host's own triple has the same effect as no `--target`. Each target keeps its
+own program, tier 1 and record, so switching between targets builds nothing
+again. The dependencies' objects are linked for the target too (§3.1), so `run`
+refuses a release that lists none for it, while `build` compiles every
+dependency from source and takes any target.
 
 While nothing a program was built from has changed, `run` starts it again
 without running the compiler. It takes the tier-1 library the last run left, or
@@ -393,7 +406,7 @@ These and `zane toolchain update` (§4) are the only commands that write
 | `zane update [key [tag]] [--accept-tag-move]` | Moves one key, or every key, to the tag named, or else the newest, and pins its commit. When the tag named is the tag the lock file already pins, and that tag now points to another commit, the tag has moved: without the flag, `zane update` refuses it with a security error. Refuses, as `add` does, a release it would move to a tag that publishes no prebuilt objects. |
 | `zane dev <key> <path>` / `zane dev off <key>` | Sets the key's `from` to a local project, or back to `release`. The path is given from where the command runs and written from the project's root. `dev off` refuses, as `add` does, a release that publishes no prebuilt objects. |
 | `zane remap <url>` / `zane unremap <url>` | Adds the URL to the `remaps` list, or takes it out. Warns when no package of the graph has the URL. |
-| `zane fetch [--target T …] [--build-argument A …]` | Gets what the project's builds need, for each target. For CI and offline work. `build` needs the dependencies' sources (§2.3); `run` and `test`, which build for the host, link their objects too, so `fetch` prepares objects for the host alone. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. Those that only a plugin reaches need no objects, since `build` alone builds a plugin. It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; `run` and `test` compile it again for the program it links into, which needs nothing online (§3.1). It compiles a dependency whose marked calls read the build's arguments with those given here, and that object is reused only for the same `--build-argument` values (§2.3). |
+| `zane fetch [--target T …] [--build-argument A …]` | Gets what the project's builds need, for each target. For CI and offline work. `build` needs the dependencies' sources (§2.3); `run` and `test` link their objects too, and `fetch` prepares those for the host alone, so the first `run --target T` (§2.4) may still download or compile objects for `T`. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. Those that only a plugin reaches need no objects, since `build` alone builds a plugin. It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; `run` and `test` compile it again for the program it links into, which needs nothing online (§3.1). It compiles a dependency whose marked calls read the build's arguments with those given here, and that object is reused only for the same `--build-argument` values (§2.3). |
 | `zane tree [--test]` | With `--test`, prints the test build's graph, the `test-deps` rows marked. Prints the resolved graph: each package under what depends on it, with its key, tag, public shelves, URL and where its code comes from. A version reached again is printed once more, marked, without what it depends on, and a version remapping displaced is marked with the version chosen in its place, whose dependencies follow beneath it. Then it lists the versions of each package linked side by side, and those remapping collapsed. |
 
 `update` and `dev` apply to a `test-deps` key as to a `deps` key. `add`, `update`
@@ -458,14 +471,14 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   A checkout already in the cache at the pinned commit is used without going
   online. The commit fixes what the checkout holds, so a tag that moved since
   cannot change it, and builds work offline once `zane fetch` has run.
-- **Archives.** For a `release` dependency that `run` or `test` links, `zane` reads the host's row of
-  the checkout's `zane-artifacts.coda`, downloads its URL with
+- **Archives.** For a `release` dependency that `run` or `test` links, `zane` reads the row of
+  the checkout's `zane-artifacts.coda` for the build's target, the host unless `run --target` names another, downloads its URL with
   `curl --proto =https --proto-redir =https`, and refuses the file unless its
   SHA-256 matches the committed hash
   ([§5](https://github.com/zane-lang/spec/blob/main/spec/dependencies.md#5-fetching)).
   It then unpacks the archive into `artifacts/<target>/build/`, refusing it
   whole if any entry is not a directory or regular file under `build/`. A
-  release with no row for the host stops the command with an error that names it
+  release with no row for the target stops the command with an error that names it
   and suggests `from source`.
 - **Which compiler built the objects.** A release's own checkout names the
   compiler that built its objects, in its `zane-version` and `zane-commit`
@@ -481,7 +494,7 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   so `zane` links them too. The rule applies to each `release` package of the
   graph on its own, and it compares pins, so it does not see a compiler that
   `ZANE_COMPILER` or `PATH` puts in the pin's place. `run` and `test` refuse
-  a release that lists no objects for the host, whichever compiler built it.
+  a release that lists no objects for the target, whichever compiler built it.
 - **C archives named by URL.** An `archive` row of a package's `c.coda` may
   name a prebuilt C library by URL and SHA-256
   ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)),
@@ -715,7 +728,7 @@ a release has to pack a clean checkout of its commit.
 **What it prints.** Standard output gets one line, in the format of
 `sha256sum`: the archive's SHA-256, two spaces and `<target>.tar.gz`. The
 file's name without its ending is the row's `target`, spelled as `build` spells
-it (§2.3), since `run` and `test` find the host's row by that name. When the compiler fails,
+it (§2.3), since `run` and `test` find their target's row by that name. When the compiler fails,
 `zane` prints no such line and leaves no archive for the target, not even one
 from an earlier run.
 
