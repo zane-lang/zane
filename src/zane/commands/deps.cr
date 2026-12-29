@@ -447,12 +447,12 @@ module Zane::Commands
 
   # `zane fetch [--target T ...] [--build-argument A ...]` (§3): everything
   # the project's builds need before they compile, for each target, so that builds can
-  # then run offline. Only `run` and `test` link dependencies' objects, which are
-  # fetched, or compiled, for each target too: for the host, those that any
-  # program or test package links, and for another target, those of the
-  # programs alone, since `test` builds for the host. A dependency whose `comptime` calls read the build's
-  # arguments is compiled with those given here, and a build reuses it only
-  # when the build is given the same `--build-argument` values.
+  # then run offline. Only `run` and `test` link dependencies' objects. For the
+  # host, the objects that any program or test package links are fetched, or
+  # compiled. For another target, only those that programs link are, since
+  # `test` builds for the host. A dependency whose `comptime` calls read the
+  # build's arguments is compiled with those given here, and a build reuses it
+  # only when the build is given the same `--build-argument` values.
   class Fetch < ProjectCommand
     @targets = [] of String
 

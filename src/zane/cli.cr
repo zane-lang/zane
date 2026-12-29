@@ -23,8 +23,8 @@ module Zane::CLI
       check                  check the project without building it
       build [program]        build every program and plugin in bin/, or the one named,
                              into out/
-      run [program]          build a program, then run it; takes --target TRIPLE, for a
-                             target whose programs this system can start
+      run [program]          build a program, then run it; takes --target TRIPLE,
+                             whose programs this system must be able to start
       test [test]            build and run every test package in test/, or the one named;
                              build, run and test take --build-argument ARGUMENT, any
                              number of times, which comptime calls read as arguments

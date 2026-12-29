@@ -178,7 +178,7 @@ call one of the GitHub Actions workflows that
 | `zane new <url> <dir>` | Create a project from a template of the repository at `url` |
 | `zane check` | Type-check the project without building it |
 | `zane build [program]` | Build the programs and plugins in `bin/` into `out/`, each compiled from source as one unit with its dependencies; a plugin needs a compiler with `--root-kind` ([`cli.md`](docs/design/cli.md) §2.3) |
-| `zane run [program]` | Build a program and run it; an unchanged one starts at once. `--target` builds it for another target that this system can start programs for ([`cli.md`](docs/design/cli.md) §2.4) |
+| `zane run [program]` | Build a program and run it; an unchanged one starts at once. `--target` builds it for another target, and this system must be able to start it ([`cli.md`](docs/design/cli.md) §2.4) |
 | `zane test [test]` | Build and run the test packages in `test/` |
 | `zane add <url> [tag]` | Depend on a library |
 | `zane update [key [tag]]` | Move dependencies to a newer tag |

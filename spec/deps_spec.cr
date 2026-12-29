@@ -1014,6 +1014,25 @@ describe "zane build" do
     end
   end
 
+  it "leaves out of another target's objects what only a plugin reaches, and a release with no artifact manifest" do
+    with_registry do |registry, project, log|
+      target = "riscv64-linux-gnu"
+      ENV["FAKE_REACHED"] = ENV["FAKE_ROOT_KIND"] = "1"
+      registry.publish("math", "v1.0")
+      registry.publish("util", "v1.0", artifacts: false)
+      zane(["add", registry.url("math")], project)[0].should eq 0
+      zane(["add", registry.url("util"), "--from-source"], project)[0].should eq 0
+      File.write(project / "zane.coda", File.read(project / "zane.coda").sub("source", "release"))
+      File.write(project / "bin" / "app" / "main.zn", "package app;\nimport util.util$;\nUnit main() {}\n")
+      Dir.mkdir_p(project / "bin" / "plug")
+      File.write(project / "bin" / "plug" / "plug.zn", "package plug;\nimport math.math$;\n")
+      status, _, error = zane(["fetch", "--target", target], project)
+      status.should eq 0
+      error.scan(/zane: note: (\S+) /).map(&.[1]).should eq [registry.url("util")]
+      registry.fetched.should be_empty
+    end
+  end
+
   it "links a dependency's objects for the target `run` names" do
     with_registry do |registry, project, log|
       target = {{ flag?(:win32) ? "x86_64-windows-msvc" : "riscv64-linux-gnu" }}
