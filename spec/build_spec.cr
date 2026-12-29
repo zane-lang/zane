@@ -34,7 +34,7 @@ class BrokenIO < IO
   end
 end
 
-PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED FAKE_NO_ARGUMENTS_FILE FAKE_NO_PROGRAM)
+PROJECT_ENV = %w(ZANE_COMPILER FAKE_NO_LSP FAKE_LSP_LOG_BYTES FAKE_ZANEC_LOG FAKE_ZANEC_STATUS FAKE_PROGRAM_STATUS FAKE_PROGRAM_TIER FAKE_TIER_HANG FAKE_WRITE_BACKS FAKE_ROOT_KIND FAKE_NO_LINK_AFTER FAKE_WARNING FAKE_REACHED FAKE_NO_ARGUMENTS_FILE FAKE_NO_PROGRAM PATH WSLENV)
 
 # Where tier 1 of a program built into *path* goes (Commands::ProjectCommand#tier_library).
 TIER = {{ flag?(:win32) ? ".dll" : flag?(:darwin) ? ".dylib" : ".so" }}
@@ -660,6 +660,37 @@ describe Zane::Commands do
       built(log).first.should start_with "--build #{root / "out" / "run" / "demo#{EXE}"} --tiered --root "
     end
   end
+
+  {% unless flag?(:win32) %}
+    it "gives a Windows program started from WSL its tier 1, by the path Windows has for it" do
+      with_project do |root, log|
+        tools = root / "tools"
+        Dir.mkdir_p(tools)
+        # Like some versions of `wslpath`, it translates only what exists.
+        File.write(tools / "wslpath", <<-'SH', perm: 0o755)
+          #!/bin/sh
+          [ "$1" = -w ] && [ -e "$2" ] || exit 1
+          printf '\\\\wsl.localhost\\Distro%s\n' "$(printf %s "$2" | tr / '\\')"
+          SH
+        ENV["PATH"] = "#{tools}:#{ENV["PATH"]}"
+        ENV["FAKE_PROGRAM_TIER"] = (root / "tier").to_s
+        ENV["WSLENV"] = "GOPATH/l:ZANE_TIER_UP/p"
+        run = ->(args : Array(String)) do
+          zane(Zane::Commands::Run, args, root)[0].should eq 0
+          File.read_lines(root / "tier")
+        end
+        target = "x86_64-windows-gnu"
+        library = root / "out" / "run" / target / "demo.tier1.dll"
+        windows = "\\\\wsl.localhost\\Distro#{library.to_s.tr("/", "\\")}"
+        run.call(["--target", target]).should eq [windows, "GOPATH/l:ZANE_TIER_UP/w"]
+        # A Linux program takes the path as it is.
+        run.call([] of String).should eq [(root / "out" / "run" / "demo.tier1#{TIER}").to_s, "GOPATH/l:ZANE_TIER_UP/p"]
+        # Without `wslpath`, as under Wine, so does a Windows program.
+        File.write(tools / "wslpath", "#!/bin/sh\nexit 1\n", perm: 0o755)
+        run.call(["--target", target]).first.should eq library.to_s
+      end
+    end
+  {% end %}
 
   it "says why a program for another target may not start, and refuses what is no target" do
     with_project do |root, log|

@@ -17,6 +17,7 @@ require "../project"
 require "../reached"
 require "../target"
 require "../workspace"
+require "../wsl"
 
 module Zane::Commands
   # The warnings resolving the graph produces. A URL in `remaps` that names no
@@ -363,7 +364,8 @@ module Zane::Commands
     # start a program for another target, as Wine or Rosetta lets it, shows
     # only when the system is asked to.
     private def launch(target : String?, path : Path, library : Path, args : Array(String)) : Int32
-      Compiler.launch(path.to_s, args, env: {"ZANE_TIER_UP" => library.to_s},
+      env = Wsl.environment("ZANE_TIER_UP", library) if target && Target.windows?(target)
+      Compiler.launch(path.to_s, args, env: env || {"ZANE_TIER_UP" => library.to_s},
         input: Process::Redirect::Inherit, output: @output, error: @error)
     rescue error : UserError
       raise error unless target
