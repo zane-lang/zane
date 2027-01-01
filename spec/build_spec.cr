@@ -495,12 +495,12 @@ describe Zane::Commands do
 
   it "builds a package for the one target it runs on, and names a library as its packages do" do
     files = {
-      "lib/page/page.zn"     => "package page;\n",
-      "lib/page/c.coda"      => "targets [\n    wasm\n]\n",
-      "lib/format/format.zn" => "package format;\n",
-      "lib/format/c.coda"    => "c [\n    setting value target\n    extension fmt *\n]\n",
-      "bin/web/web.zn"       => "package web;\n\nimport page;\n",
-      "bin/synth/synth.zn"   => "package synth;\n\nimport format;\n",
+      "lib/page/page.zn"        => "package page;\n",
+      "lib/page/package.coda"   => "targets [\n    wasm\n]\n",
+      "lib/format/format.zn"    => "package format;\n",
+      "lib/format/package.coda" => "package [\n    setting value target\n    extension fmt *\n]\n",
+      "bin/web/web.zn"          => "package web;\n\nimport page;\n",
+      "bin/synth/synth.zn"      => "package synth;\n\nimport format;\n",
     }
     with_project(files) do |root, log|
       ENV["FAKE_ROOT_KIND"] = "1"
@@ -537,9 +537,9 @@ describe Zane::Commands do
 
   it "leaves a library package that runs on other systems alone out of a check, and says so" do
     files = {
-      "lib/geo/geo.zn"     => "package geo;\n",
-      "lib/other/other.zn" => "package other;\n",
-      "lib/other/c.coda"   => "targets [\n    *-plan9-*\n]\n",
+      "lib/geo/geo.zn"         => "package geo;\n",
+      "lib/other/other.zn"     => "package other;\n",
+      "lib/other/package.coda" => "targets [\n    *-plan9-*\n]\n",
     }
     with_project(files) do |root, log|
       status, _, error = zane(Zane::Commands::Check, [] of String, root)

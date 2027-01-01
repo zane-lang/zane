@@ -86,7 +86,7 @@ private class Registry
     dir = program ? repo / "bin" / package_name : repo / "lib" / package_name
     Dir.mkdir_p(dir)
     File.write(dir / "#{name}.zn", "package #{package_name};\n")
-    c.try { |settings| File.write(dir / "c.coda", settings) }
+    c.try { |settings| File.write(dir / "package.coda", settings) }
     also.each do |extra|
       Dir.mkdir_p(repo / "lib" / extra)
       File.write(repo / "lib" / extra / "#{extra}.zn", "package #{extra};\n")
@@ -1993,9 +1993,9 @@ describe "two keys that name one version" do
   end
 end
 
-# A `c.coda` whose table holds *rows*.
+# A `package.coda` whose `link` table holds *rows*.
 private def c_settings(*rows : String) : String
-  "c [\n    setting value target\n#{rows.map { |r| "    #{r}\n" }.join}]\n"
+  "link [\n    setting value target\n#{rows.map { |r| "    #{r}\n" }.join}]\n"
 end
 
 private def c_archive_path(text : String) : Path
@@ -2005,7 +2005,7 @@ end
 describe Zane::CArchives do
   it "downloads the project's C archives for a build's target once, and names their directory to every run that reads C" do
     with_registry do |registry, project, log|
-      File.write(project / "bin" / "app" / "c.coda",
+      File.write(project / "bin" / "app" / "package.coda",
         c_settings(registry.c_archive("here", "for all"), registry.c_archive("windows", "for windows", "*-windows-*")))
       # No machine the specs run on has this target, so it is passed on.
       other = "riscv64-linux-musl"
@@ -2028,7 +2028,7 @@ describe Zane::CArchives do
       runs.each(&.should(contain("--archives #{Zane::Home.archives}")))
       # The host's list is asked for once, and kept for the commands after.
       File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 1
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("other", "for other")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("other", "for other")))
       zane(["run"], project)[0].should eq 0
       File.read_lines(log).count(&.starts_with?("--url-archives ")).should eq 2
       File.exists?(c_archive_path("for other")).should be_true
@@ -2037,7 +2037,7 @@ describe Zane::CArchives do
 
   it "downloads only the archives of the target built for" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda",
+      File.write(project / "bin" / "app" / "package.coda",
         c_settings(registry.c_archive("windows", "for windows", "*-windows-*"), registry.c_archive("mac", "for mac", "*-macos")))
       zane(["build", "--target", "x86_64-windows-gnu"], project)[0].should eq 0
       registry.fetched.should eq ["https://c.example.com/windows.a"]
@@ -2046,15 +2046,15 @@ describe Zane::CArchives do
 
   it "runs nothing more, and passes no flag, when no package names an archive by URL" do
     with_registry do |registry, project, log|
-      File.write(project / "bin" / "app" / "c.coda", c_settings("define SITE=https://example.com *"))
+      File.write(project / "bin" / "app" / "package.coda", "c [\n    setting value target\n    define SITE=https://example.com *\n]\n")
       zane(["check"], project)[0].should eq 0
       File.read(log).should_not contain "archives"
     end
   end
 
-  it "refuses an archive whose hash is not the row's, naming the c.coda, and keeps nothing" do
+  it "refuses an archive whose hash is not the row's, naming the package.coda, and keeps nothing" do
     with_registry do |registry, project|
-      settings = project / "bin" / "app" / "c.coda"
+      settings = project / "bin" / "app" / "package.coda"
       File.write(settings, c_settings(registry.c_archive("here", "for all")))
       File.write(registry.downloads["https://c.example.com/here.a"], "tampered")
       expect_raises(Zane::UserError, /\Asecurity error: .*#{Regex.escape(settings.to_s)}/) { zane(["build"], project) }
@@ -2062,9 +2062,9 @@ describe Zane::CArchives do
     end
   end
 
-  it "names the c.coda whose archive cannot be downloaded" do
+  it "names the package.coda whose archive cannot be downloaded" do
     with_registry do |registry, project|
-      settings = project / "bin" / "app" / "c.coda"
+      settings = project / "bin" / "app" / "package.coda"
       File.write(settings, c_settings(registry.c_archive("here", "for all")))
       registry.downloads.clear
       expect_raises(Zane::UserError, "#{settings} names a C archive by URL: 404") { zane(["build"], project) }
@@ -2076,7 +2076,7 @@ describe Zane::CArchives do
       registry.publish("math", "v1.0", c: c_settings(registry.c_archive("math", "math's")))
       commit = registry.publish("shapes", "v2.0", deps: [{"math", "v1.0"}],
         c: c_settings(registry.c_archive("shapes", "shapes'"), registry.c_archive("again", "math's")))
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("app", "app's")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("app", "app's")))
       local = (registry.dir / "shapes").relative_to(project).to_posix
       File.write(project / "zane.coda", File.read(project / "zane.coda").sub("]", "    shapes v2.0 #{local}\n]"))
       File.write(project / "zane-lock.coda", File.read(project / "zane-lock.coda").sub(/\]\n\z/, "    shapes #{registry.url("shapes")} #{commit}\n]\n"))
@@ -2102,7 +2102,7 @@ describe Zane::CArchives do
 
   it "names the archives' directory in the builds an editor's server checks" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       _, output, _ = zane(["builds"], project)
       flags = JSON.parse(output)["builds"][0]["flags"].as_a.map(&.as_s)
       flags.last(2).should eq ["--archives", Zane::Home.archives.to_s]
@@ -2110,9 +2110,9 @@ describe Zane::CArchives do
     end
   end
 
-  it "leaves a c.coda the compiler cannot read to the build, and refuses it in a fetch, which runs none" do
+  it "leaves a package.coda the compiler cannot read to the build, and refuses it in a fetch, which runs none" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings("malformed x#sha256= *"))
+      File.write(project / "bin" / "app" / "package.coda", c_settings("malformed x#sha256= *"))
       status, _, error = zane(["check"], project)
       status.should eq 1
       error.scan("is malformed").size.should eq 1
@@ -2122,7 +2122,7 @@ describe Zane::CArchives do
 
   it "leaves a row whose URL is not quoted to the compiler, which refuses it" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all").delete('"')))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all").delete('"')))
       status, _, error = zane(["build"], project)
       status.should eq 1
       error.should contain "since `#` starts a comment"
@@ -2132,7 +2132,7 @@ describe Zane::CArchives do
 
   it "reports a compiler too old to link an archive named by URL" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       ENV["FAKE_NO_URL_ARCHIVES"] = "1"
       expect_raises(Zane::UserError, "`zane toolchain update`") { zane(["build"], project) }
     end
@@ -2140,7 +2140,7 @@ describe Zane::CArchives do
 
   it "removes an archive that changed in the cache once the compiler refuses it, and the next build downloads it again" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       zane(["build"], project)[0].should eq 0
       File.write(c_archive_path("for all"), "changed")
       status, _, error = zane(["build"], project)
@@ -2154,7 +2154,7 @@ describe Zane::CArchives do
   it "downloads an archive it removed again for the next package the command builds" do
     with_registry do |registry, project|
       add_library(project)
-      File.write(project / "lib" / "geo" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "lib" / "geo" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       Dir.mkdir_p(project / "lib" / "shape")
       File.write(project / "lib" / "shape" / "shape.zn", "package shape;\n")
       Dir.mkdir_p(project / "test" / "shape")
@@ -2170,7 +2170,7 @@ describe Zane::CArchives do
 
   it "removes an archive that changed after the command itself downloaded it" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       archives = Zane::CArchives.new
       flags = ["--package", "app=#{project / "bin" / "app"}"]
       archives.flags(flags, Zane::Target::HOST) { Zane::Compiler.new(DEPS_ZANEC) }
@@ -2183,7 +2183,7 @@ describe Zane::CArchives do
 
   it "is listed, and cleaned, with the package cache" do
     with_registry do |registry, project|
-      File.write(project / "bin" / "app" / "c.coda", c_settings(registry.c_archive("here", "for all")))
+      File.write(project / "bin" / "app" / "package.coda", c_settings(registry.c_archive("here", "for all")))
       zane(["build"], project)[0].should eq 0
       partial = Zane::Home.archives / ".#{Zane::SHA256.hexdigest("for all")}.0123abcd"
       File.write(partial, "half")

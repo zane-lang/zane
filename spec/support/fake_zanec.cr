@@ -25,7 +25,7 @@ require "../../src/zane/target"
 #     a `--package` directory, whose arguments name `FAKE_FFI_DIR` with
 #     `-isystem`.
 #   - `--url-archives OUT` writes `SHA256 URL PACKAGE` for each `archive` row
-#     with a URL in a `--package` directory's `c.coda` whose pattern matches
+#     with a URL in a `--package` directory's `package.coda` whose pattern matches
 #     the target. With `FAKE_NO_URL_ARCHIVES` set, it prints its usage and
 #     exits with 2, as a compiler that has no such flag does.
 #   - `--reached OUT` writes the packages that the first package reaches
@@ -41,12 +41,12 @@ require "../../src/zane/target"
 #     flag does.
 #   - `--targets OUT` writes `TARGET EXTENSION PACKAGE...` for the first
 #     package, or, with `--no-root`, for each one, from the `targets` list and
-#     the `extension` rows of each `c.coda`, and refuses a root that does not
+#     the `extension` rows of each `package.coda`, and refuses a root that does not
 #     run on the target. The run is not logged.
 #   - `--library OUT` writes OUT.
 #   - In any other run but `--compile-commands`, the fake compiler refuses
 #     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
-#     bytes. The fake compiler refuses a `c.coda` that holds `malformed` in
+#     bytes. The fake compiler refuses a `package.coda` that holds `malformed` in
 #     every run, and one whose URL is not quoted, since an unquoted `#`
 #     starts a comment in Coda.
 #   - `--link-after FILE` writes the packages the build reaches to
@@ -82,7 +82,7 @@ def url_rows : Array({String, String, String})
   target = ARGV.index("--target").try { |i| ARGV[i + 1] } || Zane::Target::HOST
   packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_a
   packages.flat_map do |(id, dir)|
-    settings = File.join(dir, "c.coda")
+    settings = File.join(dir, "package.coda")
     next [] of {String, String, String} unless File.file?(settings)
     if File.read(settings).includes?("malformed")
       STDERR.puts "fake compiler error: #{settings} is malformed"
@@ -124,9 +124,9 @@ def reached(from : String? = nil) : Array(String)
   found
 end
 
-# The entries of the `targets` list in *dir*'s `c.coda`.
+# The entries of the `targets` list in *dir*'s `package.coda`.
 def listed_targets(dir : String) : Array(String)
-  settings = File.join(dir, "c.coda")
+  settings = File.join(dir, "package.coda")
   return [] of String unless File.file?(settings)
   File.read(settings)[/^targets \[\n(.*?)^\]/m, 1]?.try(&.split) || [] of String
 end
@@ -143,7 +143,7 @@ def target_lines : Array(String)?
     target = asked || "host" if runs.call(asked || Zane::Target::HOST)
     target ||= lists.flatten.uniq!.find { |entry| !entry.includes?('*') && runs.call(entry) } unless asked
     return nil if root && target.nil?
-    extension = names.compact_map { |name| (Path[packages[name]] / "c.coda").try { |f| File.file?(f) ? File.read(f)[/extension\s+(\S+)/, 1]? : nil } }.first?
+    extension = names.compact_map { |name| (Path[packages[name]] / "package.coda").try { |f| File.file?(f) ? File.read(f)[/extension\s+(\S+)/, 1]? : nil } }.first?
     extension = extension ? ".#{extension}" : Zane::Target.library_extension(target && target != "host" ? target : Zane::Target::HOST)
     "#{target || "-"} #{root ? extension : "-"} #{names.join(' ')}"
   end

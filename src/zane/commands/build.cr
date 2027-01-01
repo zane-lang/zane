@@ -550,16 +550,16 @@ module Zane::Commands
 
   class Check
     # Whether any of the project's packages holds C: a `.c` file or a
-    # `c.coda` in its directory.
+    # `package.coda` in its directory.
     private def c_code? : Bool
       dirs = layout.libs.map(&.dir) + layout.programs.map(&.dir) + layout.tests.map(&.dir)
-      dirs.any? { |d| Dir.children(d).any? { |f| f.ends_with?(".c") || f == "c.coda" } }
+      dirs.any? { |d| Dir.children(d).any? { |f| f.ends_with?(".c") || f == "package.coda" } }
     end
 
     # The project's `compile_commands.json` (§2.2): the compilation database
     # of its packages' C sources, which an editor's C language server reads,
     # merged from each build's, each source once. What a build cannot list,
-    # as a `c.coda` the build refuses, is the check's to report, so it is not
+    # as a `package.coda` the build refuses, is the check's to report, so it is not
     # reported here too. `zane_ffi.h` is copied to `include/` of zane's
     # home, a place that does not move, for an editor set up by hand.
     private def compile_commands(builds : Array(Array(String))) : Nil

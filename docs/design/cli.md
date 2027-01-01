@@ -26,7 +26,7 @@ belongs to the compiler instead.
 | Reading, validating and writing `zane.coda` and `zane-lock.coda` | Rewriting the `!` placeholder prefix of a library's exports |
 | Resolving tags, verifying commits and archive hashes | Linking a program with the runtime it carries |
 | The global package cache | Cross-compilation for `--target` |
-| Downloading and verifying the C archives a `c.coda` names by URL (§3.1) | Reading `c.coda`, and choosing the rows that apply to a target |
+| Downloading and verifying the C archives a `package.coda` names by URL (§3.1) | Reading `package.coda`, and choosing the rows that apply to a target |
 | Installing compilers and running the pinned compiler, and updating itself (§4.2) | Writing a library's objects for a release |
 | Listing a project's builds for an editor, and starting the language server (§2.7, §2.8) | The language server: what an editor shows of a project's code |
 
@@ -183,10 +183,10 @@ on exactly one other target by name has a check of its own, labelled
 for that target. `zane` notes a library package that runs on neither and leaves
 it out.
 
-When a package holds C (a `.c` file or a `c.coda`), `check` first writes
+When a package holds C (a `.c` file or a `package.coda`), `check` first writes
 `compile_commands.json` at the project's root, the compilation database an
 editor's C language server (clangd) reads, so a binding's C sees
-`<zane_ffi.h>` and the `include` and `define` rows of its `c.coda`. Each
+`<zane_ffi.h>` and the `include` and `define` rows of its `package.coda`. Each
 build's database comes from `zanec --compile-commands`, and `zane` merges
 them, each source once; what a build cannot list is left to the check to
 report. `zane new` puts the file in `.gitignore`. `check` also copies
@@ -215,7 +215,7 @@ so `zane` builds it into the dynamic library a host loads, named
 `<name>.so`, or `<name>.dylib` for macOS, `<name>.dll` for Windows and
 `<name>.wasm` for WebAssembly, unless a library it exports gives another
 extension, such as `.clap`
-([`ffi.md` §2.3](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#23-a-packages-ccoda)). `zane`
+([`packages.md` §2.8](https://github.com/zane-lang/spec/blob/main/spec/packages.md#28-a-packages-settings-are-in-its-packagecoda)). `zane`
 asks the compiler which packages these are (§5). With a pinned compiler
 from before `--root-kind` (§5), `zane` builds a plugin package as a program,
 and that build fails for the missing `main`. The build is optimized. `T`
@@ -514,7 +514,7 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   graph on its own, and it compares pins, so it does not see a compiler that
   `ZANE_COMPILER` or `PATH` puts in the pin's place. `run` and `test` refuse
   a release that lists no objects for the target, whichever compiler built it.
-- **C archives named by URL.** An `archive` row of a package's `c.coda` may
+- **C archives named by URL.** An `archive` row of a `package.coda` may
   name a prebuilt C library by URL and SHA-256
   ([`ffi.md` §2.4](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#24-prebuilt-archives-and-system-libraries)),
   as in `archive "https://example.org/lib.a#sha256=4f2a…" *`. The value is
@@ -527,8 +527,8 @@ packages `check` checks, and never for `build` or `run`; a dependency's own
   `~/.zane/archives/<sha256>`, which every project and version that names the
   same hash shares, and which a path dependency's archives enter too. A
   package is listed once in a command for each target, and only when its
-  `c.coda` contains `#sha256=`, so a project with no such row runs no
-  extra compiler. When the compiler cannot read a `c.coda`, the build that
+  `package.coda` contains `#sha256=`, so a project with no such row runs no
+  extra compiler. When the compiler cannot read a `package.coda`, the build that
   follows reports the error; `fetch`, which runs none, reports it itself.
   The compiler hashes a stored archive again each time it reads one. When a
   run fails, `zane` hashes the archives the command gave the compiler, and
@@ -623,9 +623,9 @@ once both compile it, and the cache keeps one of the objects.
 `zane` keeps two answers of the compiler about a package in
 `~/.zane/answers/`, so the next command need not ask again: whether a package of
 `bin/` is a program or a plugin (`--root-kind`), and which C archives a
-package's `c.coda` names by URL for a target (`--url-archives`). An answer is
+`package.coda` names by URL for a target (`--url-archives`). An answer is
 kept with a hash of what it depends on, the text of the package's Zane files or
-of its `c.coda`, and of the compiler's path, size and modification time. It is
+of its `package.coda`, and of the compiler's path, size and modification time. It is
 used while that hash is the same, and replaced by the next answer about the same
 package, so the directory holds at most two answers for each package and target.
 
@@ -822,7 +822,7 @@ which only `zane` reads off the directories, so the contract is:
   `TARGET EXTENSION PACKAGE...` to `OUT` for the root's build, or for each package
   without a root: the target to build for, `host` when it is the host and `-` when
   the package does not run on the target; the dynamic library's extension; and the packages
-  the build reaches. `zane` runs it only when the `c.coda` of some package it gives holds a
+  the build reaches. `zane` runs it only when the `package.coda` of some package it gives holds a
   `targets` list or an `extension` row, so no other project needs a compiler
   that has the flag.
 - **`--build OUT --tiered`** and **`--tier-up OUT`**, the two tiers `run`
@@ -869,7 +869,7 @@ which only `zane` reads off the directories, so the contract is:
   as if the build reached them all.
 - **`--url-archives OUT`**, given `--no-root`, `--package` flags and
   `--target`, writes a line `SHA256 URL PACKAGE` to `OUT` for each `archive`
-  row with a URL that applies to the target, in the `c.coda` of those
+  row with a URL that applies to the target, in the `package.coda` of those
   packages. It parses no Zane source and runs no C compiler. **`--archives
   DIR`** names the directory those archives are in, each a file named by its
   SHA-256, and `zane` passes it to every run that reads the C of a package
