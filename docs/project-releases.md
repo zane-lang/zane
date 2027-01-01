@@ -133,21 +133,18 @@ tag is pushed can call it with `tag: ${{ github.ref_name }}` in place of `bump`.
 `package` is a shell command that can rearrange the files before they are
 archived. It runs on each runner, in the project's directory. `PACKAGE_DIR` is
 the directory of the built files, and `RUNNER_OS` is `Linux`, `macOS` or
-`Windows`. This one makes CLAP plugins, whose files end in `.clap`, and which
-are bundles on macOS:
+`Windows`. This one makes CLAP plugins, which are bundles on macOS. On Linux and
+Windows, `zane build` already gives their files the ending `.clap`:
 
 ```yaml
     with:
       bump: minor
       apt-packages: libx11-dev libxcursor-dev libxrandr-dev libxext-dev
       package: |
+        [ "$RUNNER_OS" = macOS ] || exit 0
         for plugin in "$PACKAGE_DIR"/*; do
           name=$(basename "${plugin%.*}")
           bundle=$PACKAGE_DIR/$name.clap
-          if [ "$RUNNER_OS" != macOS ]; then
-            mv "$plugin" "$bundle"
-            continue
-          fi
           mkdir -p "$bundle/Contents/MacOS"
           mv "$plugin" "$bundle/Contents/MacOS/$name"
           cat > "$bundle/Contents/Info.plist" <<END

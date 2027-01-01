@@ -94,7 +94,7 @@ case "$1" in
         echo "objects $3 $headers" > "out/pack/$3.tar.gz"
         if command -v sha256sum > /dev/null; then sum=$(sha256sum < "out/pack/$3.tar.gz"); else sum=$(shasum -a 256 < "out/pack/$3.tar.gz"); fi
         echo "${sum%% *}  $3.tar.gz" ;;
-    build) mkdir -p out/host; printf '#!/bin/sh\n' > out/host/tool; chmod 755 out/host/tool; echo plugin > out/host/synth.so; echo no > out/host/tool.tier1.so ;;
+    build) mkdir -p out/host; printf '#!/bin/sh\n' > out/host/tool; chmod 755 out/host/tool; echo plugin > out/host/synth.so; echo clap > out/host/gain.clap; echo no > out/host/synth.pdb; echo no > out/host/tool.tier1.so ;;
     test) echo tested >> "$LOG" ;;
 esac
 SH
@@ -149,9 +149,9 @@ start() {
     runs=$((runs + 1))
     export ORIGIN="$scratch/$runs/origin" RELEASES="$scratch/$runs/releases" GITHUB_OUTPUT="$scratch/$runs/outputs"
     publish="$scratch/$runs/publish"
-    mkdir -p "$ORIGIN"/{bin/tool,bin/synth,lib/shapes,test/shapes} "$RELEASES" "$publish"
+    mkdir -p "$ORIGIN"/{bin/tool,bin/synth,bin/gain,lib/shapes,test/shapes} "$RELEASES" "$publish"
     printf 'zane-version v0.1\nversion-pattern v*.+\n' > "$ORIGIN/zane.coda"
-    touch "$ORIGIN"/{bin/tool,bin/synth,lib/shapes,test/shapes}/a.zn
+    touch "$ORIGIN"/{bin/tool,bin/synth,bin/gain,lib/shapes,test/shapes}/a.zn
     echo old > "$ORIGIN/zane-artifacts.coda"
     git -C "$ORIGIN" init --quiet --initial-branch main
     git -C "$ORIGIN" add -A
@@ -395,7 +395,7 @@ state"
 test "$(cat "$RELEASES/v1.2/state")" = public
 test "$(cat "$RELEASES/v1.2/SHA256SUMS")" = "$(sum_of "$RELEASES/v1.2/$archive.tar.gz")  $archive.tar.gz"
 tar -xzf "$RELEASES/v1.2/$archive.tar.gz"
-test "$(ls "$archive")" = $'synth.so\ntool'
+test "$(ls "$archive")" = $'gain.clap\nsynth.so\ntool'
 test -x "$archive/tool"
 # The macOS archive is added to the published release, with its checksum.
 rm -rf dist && mkdir dist

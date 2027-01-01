@@ -39,6 +39,10 @@ require "../../src/zane/target"
 #     ` main(`, or else `plugin`. Unless `FAKE_ROOT_KIND` is set, it prints its
 #     usage, logs nothing and exits with 2, as a compiler that has no such
 #     flag does.
+#   - `--targets OUT` writes `TARGET EXTENSION PACKAGE...` for the first
+#     package, or, with `--no-root`, for each one, from the `targets` list and
+#     the `extension` rows of each `c.coda`, and refuses a root that does not
+#     run on the target. The run is not logged.
 #   - `--library OUT` writes OUT.
 #   - In any other run but `--compile-commands`, the fake compiler refuses
 #     such a row unless `--archives DIR` is given and `DIR/SHA256` holds the
@@ -97,11 +101,11 @@ end
 
 # The packages this run reaches, by name, from the root, or with `--no-root`
 # from every package of the first package's project.
-def reached : Array(String)
+def reached(from : String? = nil) : Array(String)
   packages = Zane::Compiler.values(ARGV, "--package").map { |value| value.split('=', 2) }.to_h { |(id, dir)| {id, dir} }
   imports = Zane::Compiler.values(ARGV, "--import")
   stamp = packages.first_key.rpartition('%')[0]
-  found = ARGV.includes?("--no-root") ? packages.keys.select { |id| id.rpartition('%')[0] == stamp } : [packages.first_key]
+  found = from ? [from] : ARGV.includes?("--no-root") ? packages.keys.select { |id| id.rpartition('%')[0] == stamp } : [packages.first_key]
   found.each do |id|
     Dir.children(packages[id]).select(&.ends_with?(".zn")).sort.each do |name|
       file = File.join(packages[id], name)
@@ -120,6 +124,31 @@ def reached : Array(String)
   found
 end
 
+# The entries of the `targets` list in *dir*'s `c.coda`.
+def listed_targets(dir : String) : Array(String)
+  settings = File.join(dir, "c.coda")
+  return [] of String unless File.file?(settings)
+  File.read(settings)[/^targets \[\n(.*?)^\]/m, 1]?.try(&.split) || [] of String
+end
+
+# What `--targets` writes, or nil when the root does not run on the target.
+def target_lines : Array(String)?
+  packages = Zane::Compiler.values(ARGV, "--package").to_h { |value| {value.split('=', 2)[0], value.split('=', 2)[1]} }
+  asked = ARGV.index("--target").try { |i| ARGV[i + 1] }
+  root = !ARGV.includes?("--no-root")
+  (root ? [packages.first_key] : packages.keys).map do |id|
+    names = reached(id)
+    lists = names.map { |name| listed_targets(packages[name]) }.reject(&.empty?)
+    runs = ->(target : String) { lists.all?(&.any? { |entry| File.match?(entry, target) }) }
+    target = asked || "host" if runs.call(asked || Zane::Target::HOST)
+    target ||= lists.flatten.uniq!.find { |entry| !entry.includes?('*') && runs.call(entry) } unless asked
+    return nil if root && target.nil?
+    extension = names.compact_map { |name| (Path[packages[name]] / "c.coda").try { |f| File.file?(f) ? File.read(f)[/extension\s+(\S+)/, 1]? : nil } }.first?
+    extension = extension ? ".#{extension}" : Zane::Target.library_extension(target && target != "host" ? target : Zane::Target::HOST)
+    "#{target || "-"} #{root ? extension : "-"} #{names.join(' ')}"
+  end
+end
+
 program = ENV.has_key?("ZANE_TIER_UP")
 
 if !program && ARGV.size == 1 && ARGV[0].starts_with?('@')
@@ -136,6 +165,12 @@ if !program && ARGV.empty?
 elsif ARGV.first? == "--reached" && ENV["FAKE_REACHED"]?.nil?
   STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"
   exit 2
+elsif ARGV.first? == "--targets"
+  unless lines = target_lines
+    STDERR.puts "fake compiler error: a package does not run on the target"
+    exit 1
+  end
+  File.write(ARGV[1], lines.map { |line| "#{line}\n" }.join)
 elsif ARGV.first? == "--root-kind"
   if ENV["FAKE_ROOT_KIND"]?.nil?
     STDERR.puts "usage: zanec [--cst|--sst] (SOURCE|-)"

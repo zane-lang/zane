@@ -176,6 +176,13 @@ package's C files are compiled in each of those builds, so `zane` shows a C
 warning the compiler gives once, at the first build that gives it; `build` and
 `run` do the same across their programs.
 
+Each check is for the target that `zane build` builds for (§2.3). The build of
+the library packages holds those that run on this machine. A library package that runs
+on exactly one other target by name has a check of its own, labelled
+`lib/page for wasm`, which runs after all others because it needs a C compiler
+for that target. `zane` notes a library package that runs on neither and leaves
+it out.
+
 When a package holds C (a `.c` file or a `c.coda`), `check` first writes
 `compile_commands.json` at the project's root, the compilation database an
 editor's C language server (clangd) reads, so a binding's C sees
@@ -205,14 +212,21 @@ the package you name. Each goes to `out/<target>/<name>`, with
 package is built. A package that declares no `main` is a plugin package
 ([`packages.md` §8.1](https://github.com/zane-lang/spec/blob/main/spec/packages.md#81-a-plugin-package-builds-a-dynamic-library)),
 so `zane` builds it into the dynamic library a host loads, named
-`<name>.so`, or `<name>.dylib` for macOS and `<name>.dll` for Windows. `zane`
+`<name>.so`, or `<name>.dylib` for macOS, `<name>.dll` for Windows and
+`<name>.wasm` for WebAssembly, unless a library it exports gives another
+extension, such as `.clap`
+([`ffi.md` §2.3](https://github.com/zane-lang/spec/blob/main/spec/ffi.md#23-a-packages-ccoda)). `zane`
 asks the compiler which packages these are (§5). With a pinned compiler
 from before `--root-kind` (§5), `zane` builds a plugin package as a program,
 and that build fails for the missing `main`. The build is optimized. `T`
 is a target triple, spelled as `zig cc` reads it, such as `x86_64-windows-gnu`
 ([compiler `platforms.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/platforms.md)),
-and defaults to the host, which `zane` names the same way: `x86_64-linux-gnu`,
-`aarch64-macos` or `x86_64-windows-gnu`. A
+or `wasm` for WebAssembly. It defaults to the host, which `zane` names the same
+way: `x86_64-linux-gnu`, `aarch64-macos` or `x86_64-windows-gnu`. When a package
+that the build reaches does not run on the host, the default is the one target
+that those packages allow instead
+([`packages.md` §2.7](https://github.com/zane-lang/spec/blob/main/spec/packages.md#27-a-package-may-list-the-targets-it-runs-on)),
+so a Cambrian app goes to `out/wasm/<name>.wasm`. A
 project with no package in `bin/` is refused: its library packages are checked
 with `check` and packed for a release with `pack`.
 
@@ -371,9 +385,10 @@ the C archives those packages name by URL and the cache lacks (§3.1):
 ```
 
 Each build has the label `zane check` shows for it and the flags `check`
-passes the compiler (§5), without `--check`, but with every package the build
-may import rather than those it reaches, since an editor offers packages the
-source does not import yet. The language server (§2.8) runs
+passes the compiler (§5), `--target` included when the build is for another
+target than the host, without `--check`, but with every package that the build
+may import and that runs on its target rather than those it reaches, since an
+editor offers packages the source does not import yet. The language server (§2.8) runs
 `zane builds` in each project an editor opens and checks each file in the
 first build that holds it, so an editor shows the problems `zane check`
 reports. Like `check`, `builds` fetches what the project's graph needs
@@ -410,7 +425,7 @@ These and `zane toolchain update` (§4) are the only commands that write
 | `zane update [key [tag]] [--accept-tag-move]` | Moves one key, or every key, to the tag named, or else the newest, and pins its commit. When the tag named is the tag the lock file already pins, and that tag now points to another commit, the tag has moved: without the flag, `zane update` refuses it with a security error. Refuses, as `add` does, a release it would move to a tag that publishes no prebuilt objects. |
 | `zane dev <key> <path>` / `zane dev off <key>` | Sets the key's `from` to a local project, or back to `release`. The path is given from where the command runs and written from the project's root. `dev off` refuses, as `add` does, a release that publishes no prebuilt objects. |
 | `zane remap <url>` / `zane unremap <url>` | Adds the URL to the `remaps` list, or takes it out. Warns when no package of the graph has the URL. |
-| `zane fetch [--target T …] [--build-argument A …]` | Gets what the project's builds need, for each target. For CI and offline work. `build` needs the dependencies' sources (§2.3); `run` and `test` link their objects too, so `fetch` prepares those for each target: for the host, the objects that programs and test packages link, and for another target, those that programs link, since `test` takes no `--target` (§2.5). A release that lists no objects for that other target is noted and left out, since `build` needs none. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. Those that only a plugin reaches need no objects, since `build` alone builds a plugin. It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; `run` and `test` compile it again for the program it links into, which needs nothing online (§3.1). It compiles a dependency whose marked calls read the build's arguments with those given here, and that object is reused only for the same `--build-argument` values (§2.3). |
+| `zane fetch [--target T …] [--build-argument A …]` | Gets what the project's builds need, for each target. For CI and offline work. `build` needs the dependencies' sources (§2.3); `run` and `test` link their objects too, so `fetch` prepares those for each target: for the host, the objects that programs and test packages link, and for another target, those that programs link, since `test` takes no `--target` (§2.5). A release that lists no objects for that other target is noted and left out, since `build` needs none. It covers the packages that any of the project's builds reaches: that of its library packages, each `bin/` package's and each test package's. Those that only a plugin reaches need no objects, since `build` alone builds a plugin. Nor do those that only a program built for another target than the host by default (§2.3) reaches. It also downloads the C archives those packages name by URL (§3.1), so the builds that follow need nothing online. When the compiler cannot list a build's packages, `fetch` checks that build, which reports the error, and fetches nothing. It links no program, so it compiles a `source` dependency for any program; `run` and `test` compile it again for the program it links into, which needs nothing online (§3.1). It compiles a dependency whose marked calls read the build's arguments with those given here, and that object is reused only for the same `--build-argument` values (§2.3). |
 | `zane tree [--test]` | With `--test`, prints the test build's graph, the `test-deps` rows marked. Prints the resolved graph: each package under what depends on it, with its key, tag, public shelves, URL and where its code comes from. A version reached again is printed once more, marked, without what it depends on, and a version remapping displaced is marked with the version chosen in its place, whose dependencies follow beneath it. Then it lists the versions of each package linked side by side, and those remapping collapsed. |
 
 `update` and `dev` apply to a `test-deps` key as to a `deps` key. `add`, `update`
@@ -624,7 +639,7 @@ package, so the directory holds at most two answers for each package and target.
 | `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release that has a binary for the host, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
 | `zane self install-std` | Puts the newest `std` in the package cache, for `zane new` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
 | `zane cache list` / `path` / `clean [--stale]` | Lists each version in `~/.zane/packages` with the targets its objects are ready for and its size, then each C archive in `~/.zane/archives` (§3.1) with its SHA-256 and size; prints the directory of the versions; or empties both directories, and `~/.zane/answers` (§3.2). With `--stale`, removes only what no build uses: the parts an interrupted fetch left beside where they go, in both, and rewritten objects without their record. |
-| `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, with `--optimize` one unit with its dependencies (§2.3), which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
+| `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, for the target `zane build` chooses when none is given, with `--optimize` one unit with its dependencies (§2.3), which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
 
 ### 4.1 Installed toolchains
 
@@ -718,7 +733,8 @@ GitHub.
 
 **What it builds.** The compiler writes the optimized objects of all library
 packages, private ones and subpackages included, with `--object --no-root`
-(§5). The project's packages have no stamp, so their symbols begin with `!`.
+(§5). It leaves out each package that does not run on the target, with a note, and
+refuses when none does. The project's packages have no stamp, so their symbols begin with `!`.
 The dependencies have theirs, at the versions the lock file pins; the project's
 `remaps` do not apply, as when `run` compiles a dependency from source. The
 archive holds every file the compiler wrote, under `build/`. An object whose
@@ -801,6 +817,14 @@ which only `zane` reads off the directories, so the contract is:
   `program` to `OUT` when that package declares `main`, or else `plugin`. It
   reads the package's Zane files alone. With a compiler that refuses the flag,
   one released before it, `zane` builds every package of `bin/` as a program.
+- **`--targets OUT`**, given the `--root` or `--no-root`, `--package` and
+  `--import` flags of a build, and `--target` when the user gave one, writes a line
+  `TARGET EXTENSION PACKAGE...` to `OUT` for the root's build, or for each package
+  without a root: the target to build for, `host` when it is the host and `-` when
+  the package does not run on the target; the dynamic library's extension; and the packages
+  the build reaches. `zane` runs it only when the `c.coda` of some package it gives holds a
+  `targets` list or an `extension` row, so no other project needs a compiler
+  that has the flag.
 - **`--build OUT --tiered`** and **`--tier-up OUT`**, the two tiers `run`
   and `test` build (§2.4): tier 0, an executable that loads the
   library named by `ZANE_TIER_UP` while it runs, and tier 1, that library.

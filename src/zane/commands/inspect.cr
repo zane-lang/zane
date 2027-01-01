@@ -51,10 +51,11 @@ module Zane::Commands
         end
         files(program, view)
       else
-        args = ["--#{view}"]
-        args.push("--target", @target.not_nil!) if @target
+        flags = program_build(program)
+        target = built_for(flags, @target)[0]
+        args = ["--#{view}"] + target_flags(target)
         args << "--optimize" if @optimize
-        flags = with_archives(narrow(program_build(program)), @target)
+        flags = with_archives(narrow(flags), target)
         # An optimized build is one unit, as `zane build` makes it.
         status = if @optimize
                    run_as_one_unit(args, flags, @output, graph.without_dependency_warnings(diagnostics))

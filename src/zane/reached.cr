@@ -18,6 +18,15 @@ module Zane
       Compiler.values(flags, "--package").map(&.partition('=')[0]).to_set
     end
 
+    # What of *flags* the compiler needs to list the packages of a build or
+    # its target.
+    def self.packages_and_imports(flags : Array(String)) : Array(String)
+      parts = Compiler.parts(flags)
+      asked = [parts.any? { |flag, _| flag == "--no-root" } ? "--no-root" : "--root"]
+      parts.each { |flag, value| asked.push(flag, value) if value && flag.in?("--package", "--import") }
+      asked
+    end
+
     # *flags* without the `--package` of each package outside *packages*, and
     # without the `--import`s that such a package makes or names.
     def self.only(flags : Array(String), packages : Set(String)) : Array(String)
@@ -39,7 +48,7 @@ module Zane
     # project's compiler.
     def narrow(flags : Array(String), & : -> Compiler) : Array(String)
       return flags if @unsupported
-      asked = asked(flags)
+      asked = Reached.packages_and_imports(flags)
       return flags unless asked.includes?("--package")
       packages = @listed.fetch(asked) { @listed[asked] = list(asked, yield) }
       packages ? Reached.only(flags, packages) : flags
@@ -50,16 +59,8 @@ module Zane
     # fails, so nothing is downloaded or compiled for it.
     def failed?(flags : Array(String)) : Bool
       return false if @unsupported
-      asked = asked(flags)
+      asked = Reached.packages_and_imports(flags)
       @listed.has_key?(asked) && @listed[asked].nil?
-    end
-
-    # What of *flags* the compiler needs to list the packages.
-    private def asked(flags : Array(String)) : Array(String)
-      parts = Compiler.parts(flags)
-      asked = [parts.any? { |flag, _| flag == "--no-root" } ? "--no-root" : "--root"]
-      parts.each { |flag, value| asked.push(flag, value) if value && flag.in?("--package", "--import") }
-      asked
     end
 
     # The packages a build of *flags* reaches, or nil when the compiler

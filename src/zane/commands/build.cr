@@ -15,6 +15,7 @@ require "../one_unit"
 require "../package_url"
 require "../project"
 require "../reached"
+require "../supported"
 require "../target"
 require "../workspace"
 require "../wsl"
@@ -201,6 +202,51 @@ module Zane::Commands
       flags
     end
 
+    # The flags of each check of the library packages, with its target, the
+    # host when nil. The packages that run on the host are checked for it
+    # together, and each other one for its own target, with the packages it
+    # reaches. A package with no target of its own that `zane` could choose
+    # is left out, with a note.
+    private def library_builds : Array({Array(String), String?})
+      return [] of {Array(String), String?} if layout.libs.empty?
+      flags = library_build
+      builds = Supported.builds(flags, nil, compiler) if Supported.asked?(flags)
+      return [{flags, nil.as(String?)}] unless builds
+      own = builds.select { |b| own?(b.packages.first) }
+      here, elsewhere = own.partition { |b| b.supported && b.target.nil? }
+      checks = [] of {Array(String), String?}
+      checks << {with_packages(flags, here.flat_map(&.packages)), nil} unless here.empty?
+      elsewhere.each do |b|
+        if b.supported
+          checks << {with_packages(flags, b.packages), b.target}
+        else
+          @error.puts "zane: note: `#{b.packages.first}` does not run on this machine, so it is not checked"
+        end
+      end
+      checks
+    end
+
+    # Whether the package *id* belongs to the project, not to a dependency.
+    private def own?(id : String) : Bool
+      !id.includes?('%')
+    end
+
+    # A build's *flags* with *packages* alone, which hold each package that
+    # one of them imports.
+    private def with_packages(flags : Array(String), packages : Enumerable(String)) : Array(String)
+      only = Reached.only(flags, packages.to_set)
+      id = Compiler.values(only, "--package").first.partition('=')[0]
+      import_limited(only, id, id.rpartition('.')[2])
+    end
+
+    # The target that the root of *flags* is built for, the host when nil, and
+    # its dynamic library's extension, for a build asked to be for *target*.
+    private def built_for(flags : Array(String), target : String?) : {String?, String}
+      built = Supported.builds(flags, target, compiler).try(&.first?) if Supported.asked?(flags)
+      chosen = built ? built.target : target
+      {chosen, built.try(&.extension) || Target.library_extension(chosen || Target::HOST)}
+    end
+
     # A program's or plugin's build: its package first, the root, with the
     # project's top-level library packages and its dependencies' public
     # shelves to import, started with the build's arguments. The
@@ -249,17 +295,28 @@ module Zane::Commands
     LIBRARIES = "the library packages"
 
     # The builds `zane check` checks, each named as its progress line names
-    # it: the library packages, each program and each test package.
+    # it: the library packages, each program and each test package. Each has
+    # the target `zane build` builds it for.
     private def checked_builds : Array({String, Array(String)})
-      checked_flags.map { |what, flags| {what, with_archives(narrow(flags))} }
+      checked_flags.map { |what, flags, target| {what, target_flags(target) + with_archives(narrow(flags), target)} }
     end
 
-    # The same builds with every package each may import, reached or not.
-    private def checked_flags : Array({String, Array(String)})
-      builds = [] of {String, Array(String)}
-      builds << {LIBRARIES, library_build} unless layout.libs.empty?
-      layout.programs.each { |p| builds << {"bin/#{p.name}/", program_build(p)} }
-      layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t)} }
+    # The same builds with every package each may import, reached or not, and
+    # the target of each, the host when nil.
+    private def checked_flags : Array({String, Array(String), String?})
+      builds = [] of {String, Array(String), String?}
+      here, elsewhere = library_builds.partition(&.[1].nil?)
+      here.each { |flags, _| builds << {LIBRARIES, flags, nil} }
+      layout.programs.each do |p|
+        flags = program_build(p)
+        builds << {"bin/#{p.name}/", flags, built_for(flags, nil)[0]}
+      end
+      layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t), nil} }
+      # Last, since this machine may lack the tools of another target.
+      elsewhere.each do |flags, target|
+        own = Reached.packages(flags).find { |id| own?(id) }
+        builds << {"lib/#{own} for #{target}", flags, target}
+      end
       builds
     end
 
@@ -458,12 +515,6 @@ module Zane::Commands
       workspace.out_dir / dir / (windows ? "#{name}.exe" : name)
     end
 
-    # The dynamic library's file in `out/<dir>/` for the plugin package *name*,
-    # with the extension of *target* (the host when nil).
-    private def library_in(dir : String, name : String, target : String?) : Path
-      workspace.out_dir / dir / "#{name}#{Target.library_extension(target || Target::HOST)}"
-    end
-
     # The program packages *name* picks: the program it names, or every program.
     private def programs(name : String?) : Array(Layout::Program)
       all = layout.programs
@@ -574,7 +625,7 @@ module Zane::Commands
     end
 
     private def options(p : OptionParser) : Nil
-      p.on("--target TRIPLE", "The LLVM target triple to build for, instead of the host") { |v| @target = v }
+      p.on("--target TRIPLE", "The target to build for, such as wasm or x86_64-windows-gnu, instead of the host or the one target the packages run on") { |v| @target = v }
       p.on("-o OUT", "Where to write the program, instead of out/<target>/<name>") { |v| @path = Path[v].expand }
       build_argument_option(p)
     end
@@ -591,9 +642,11 @@ module Zane::Commands
       end
       chosen.each do |program|
         plugin = plugin?(program)
-        dir = @target || "host"
-        path = @path || (plugin ? library_in(dir, program.name, @target) : output_in(dir, program.name, @target))
-        status = build("bin/#{program.name}/", program_build(program), graph, @target, path, plugin)
+        flags = program_build(program)
+        target, extension = built_for(flags, @target)
+        dir = target || "host"
+        path = @path || (plugin ? workspace.out_dir / dir / "#{program.name}#{extension}" : output_in(dir, program.name, target))
+        status = build("bin/#{program.name}/", flags, graph, target, path, plugin)
         return status unless status == 0
         @output.puts "Built #{shown(path)}"
       end
@@ -761,13 +814,26 @@ module Zane::Commands
       # An editor offers the packages a build does not import yet, so each
       # build keeps every package. Only the archives of the packages it
       # reaches are downloaded.
-      builds = checked_flags.map do |label, flags|
-        archives = with_archives(narrow(flags)).last(2)
+      # A package that does not run on a build's target is no part of it.
+      builds = checked_flags.map do |label, flags, target|
+        archives = with_archives(narrow(flags), target).last(2)
+        flags = target_flags(target) + running_on(flags, target)
         flags += archives if archives.first? == "--archives"
         {"label" => label, "flags" => flags}
       end
       @output.puts({"builds" => builds}.to_json)
       0
+    end
+
+    # A build's *flags* without the packages that do not run on *target*, the
+    # host when nil.
+    private def running_on(flags : Array(String), target : String?) : Array(String)
+      return flags unless Supported.asked?(flags)
+      every = flags.map { |flag| flag == "--root" ? "--no-root" : flag }
+      builds = Supported.builds(every, target || Target::HOST, compiler)
+      # A root that does not run on it is the check's to report.
+      return flags unless builds && builds.first.supported
+      with_packages(flags, builds.select(&.supported).map(&.packages.first))
     end
   end
 end

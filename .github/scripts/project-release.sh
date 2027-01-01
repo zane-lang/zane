@@ -339,7 +339,9 @@ build() {
     zane build
     for name in bin/*/; do
         name=$(basename "$name")
-        for built in "out/host/$name" "out/host/$name".{exe,so,dylib,dll}; do
+        # A plugin's library may give the file another extension, such as `.clap`.
+        for built in "out/host/$name" "out/host/$name".*; do
+            [[ "${built#"out/host/$name"}" != .*.* && "$built" != *.@(pdb|lib|exp) ]] || continue
             # On Windows, `-f` finds `name.exe` under `name` as well.
             if [[ -f "$built" && ! ("$built" != *.exe && -f "$built.exe") ]]; then
                 cp -p "$built" "$dir/"
