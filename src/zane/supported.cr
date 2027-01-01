@@ -3,18 +3,18 @@ require "./reached"
 
 module Zane
   # The target each build is for and the extension of its dynamic library,
-  # which the packages a build holds decide (spec packages.md §2.7,
+  # which the packages of a build determine (spec packages.md §2.7,
   # §2.8). The compiler reads both from their `package.coda` files
   # (`--targets`, docs/design/cli.md §5).
   module Supported
     # A build that starts from one package: its target, the host when nil;
     # whether that package runs on the target asked for, or on a target of
     # its own; its dynamic library's extension; and the packages it holds,
-    # the one it starts from first.
+    # its starting package first.
     record Build, target : String?, supported : Bool, extension : String?, packages : Array(String)
 
-    # What a `package.coda` holds when it decides either. Without one, every build
-    # is for the target asked for, and no extra compiler runs.
+    # A `package.coda` row that sets a target or an extension. Without such a row, every
+    # build is for the target asked for, and no extra compiler runs.
     MARK = /^\s*(targets\s*\[|extension\s)/m
 
     # Whether a package of *flags* lists targets or gives an extension.

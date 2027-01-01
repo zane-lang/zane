@@ -639,7 +639,7 @@ package, so the directory holds at most two answers for each package and target.
 | `zane self update [tag]` | Replaces the running `zane` with the latest published CLI release that has a binary for the host, or the tag named, then puts the newest `std` in the package cache (§4.2). Works outside a project and changes none, though it writes the package cache. |
 | `zane self install-std` | Puts the newest `std` in the package cache, for `zane new` to use offline (§2.1, §4.2). The installers run it. Works outside a project and changes none, though it writes the package cache. |
 | `zane cache list` / `path` / `clean [--stale]` | Lists each version in `~/.zane/packages` with the targets its objects are ready for and its size, then each C archive in `~/.zane/archives` (§3.1) with its SHA-256 and size; prints the directory of the versions; or empties both directories, and `~/.zane/answers` (§3.2). With `--stale`, removes only what no build uses: the parts an interrupted fetch left beside where they go, in both, and rewritten objects without their record. |
-| `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, for the target `zane build` chooses when none is given, with `--optimize` one unit with its dependencies (§2.3), which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
+| `zane inspect cst\|sst\|decls\|tst\|cgt\|ll [PROGRAM] [--optimize] [--target T] [--build-argument A ...]` | One of the pinned compiler's debug views of a program or plugin, printed, for the project's only package in `bin/` or, when there are several, the package you name. `decls`, `tst`, `cgt` and `ll` view the program's build, given the packages `build` gives it (§5), once the C archives they name by URL are downloaded (§3.1), and `--optimize`, `--target` and `--build-argument` (§2.3) show it as `zane build` makes it, for the target of `zane build` without a `--target`, with `--optimize` one unit with its dependencies (§2.3), which is how a reader sees what an optimized build computed while it compiled. `cst` and `sst` view each source file of the program package, in name order. |
 
 ### 4.1 Installed toolchains
 
@@ -734,7 +734,7 @@ GitHub.
 **What it builds.** The compiler writes the optimized objects of all library
 packages, private ones and subpackages included, with `--object --no-root`
 (§5). It leaves out each package that does not run on the target, with a note, and
-refuses when none does. The project's packages have no stamp, so their symbols begin with `!`.
+`zane` stops with an error when no package does. The project's packages have no stamp, so their symbols begin with `!`.
 The dependencies have theirs, at the versions the lock file pins; the project's
 `remaps` do not apply, as when `run` compiles a dependency from source. The
 archive holds every file the compiler wrote, under `build/`. An object whose
