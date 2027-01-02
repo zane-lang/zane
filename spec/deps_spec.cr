@@ -2003,6 +2003,19 @@ private def c_archive_path(text : String) : Path
 end
 
 describe Zane::CArchives do
+  it "fetches the C archives of a library package that runs on the target given alone" do
+    with_registry do |registry, project|
+      ENV["FAKE_REACHED"] = "1"
+      FileUtils.mkdir_p(project / "lib" / "other")
+      File.write(project / "lib" / "other" / "other.zn", "package other;\n")
+      File.write(project / "lib" / "other" / "package.coda", "targets [\n    *-plan9-*\n]\n\n" + c_settings(registry.c_archive("other", "for plan9")))
+      zane(["fetch"], project)[0].should eq 0
+      File.exists?(c_archive_path("for plan9")).should be_false
+      zane(["fetch", "--target", "x86_64-plan9-none"], project)[0].should eq 0
+      File.read(c_archive_path("for plan9")).should eq "for plan9"
+    end
+  end
+
   it "downloads the project's C archives for a build's target once, and names their directory to every run that reads C" do
     with_registry do |registry, project, log|
       File.write(project / "bin" / "app" / "package.coda",

@@ -503,6 +503,10 @@ module Zane::Commands
         builds.each do |flags, own|
           @archives.flags(flags, @targets.empty? ? own || target : target, strict: true) { compiler }
         end
+        # A library package that does not run on this machine is in no build above.
+        unless @targets.empty?
+          library_build_on(target).try { |flags| @archives.flags(narrow(flags), target, strict: true) { compiler } }
+        end
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
       end

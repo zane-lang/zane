@@ -134,7 +134,18 @@ tag is pushed can call it with `tag: ${{ github.ref_name }}` in place of `bump`.
 archived. It runs on each runner, in the project's directory. `PACKAGE_DIR` is
 the directory of the built files, and `RUNNER_OS` is `Linux`, `macOS` or
 `Windows`. This one makes CLAP plugins, which are bundles on macOS. On Linux and
-Windows, `zane build` already gives their files the ending `.clap`:
+Windows, a plugin is one file, and `zane build` gives it the ending `.clap` when the
+`package.coda` of the library that the plugin exports has these rows:
+
+```coda
+package [
+    setting    value  target
+    extension  clap   *-linux-*
+    extension  clap   *-windows-*
+]
+```
+
+The command makes the bundles:
 
 ```yaml
     with:
@@ -145,8 +156,9 @@ Windows, `zane build` already gives their files the ending `.clap`:
         for plugin in "$PACKAGE_DIR"/*; do
           name=$(basename "${plugin%.*}")
           bundle=$PACKAGE_DIR/$name.clap
+          mv "$plugin" "$PACKAGE_DIR/$name.built"
           mkdir -p "$bundle/Contents/MacOS"
-          mv "$plugin" "$bundle/Contents/MacOS/$name"
+          mv "$PACKAGE_DIR/$name.built" "$bundle/Contents/MacOS/$name"
           cat > "$bundle/Contents/Info.plist" <<END
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

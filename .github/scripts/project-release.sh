@@ -341,7 +341,7 @@ build() {
         name=$(basename "$name")
         # A plugin's library may give the file another extension, such as `.clap`.
         for built in "out/host/$name" "out/host/$name".*; do
-            [[ "${built#"out/host/$name"}" != .*.* && "$built" != *.@(pdb|lib|exp) ]] || continue
+            [[ "${built#"out/host/$name"}" != .*.* && "$built" != *.pdb && "$built" != *.lib && "$built" != *.exp ]] || continue
             # On Windows, `-f` finds `name.exe` under `name` as well.
             if [[ -f "$built" && ! ("$built" != *.exe && -f "$built.exe") ]]; then
                 cp -p "$built" "$dir/"

@@ -535,6 +535,21 @@ describe Zane::Commands do
     end
   end
 
+  it "names the check of each library package for another target after the package it starts from" do
+    wasm = "targets [\n    wasm\n]\n"
+    files = {
+      "lib/base/base.zn"      => "package base;\n",
+      "lib/base/package.coda" => wasm,
+      "lib/page/page.zn"      => "package page;\n\nimport base;\n",
+      "lib/page/package.coda" => wasm,
+    }
+    with_project(files) do |root, _|
+      ENV["FAKE_REACHED"] = "1"
+      builds = JSON.parse(zane(Zane::Commands::Builds, [] of String, root)[1])["builds"].as_a
+      builds.map(&.["label"].as_s).should eq ["lib/base for wasm", "lib/page for wasm"]
+    end
+  end
+
   it "leaves a library package that runs on other systems alone out of a check, and says so" do
     files = {
       "lib/geo/geo.zn"         => "package geo;\n",

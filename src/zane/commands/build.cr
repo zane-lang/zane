@@ -202,28 +202,38 @@ module Zane::Commands
       flags
     end
 
-    # The flags of each check of the library packages, with its target, the
+    # The label of each check of the library packages, its flags and its target, the
     # host when nil. The packages that run on the host are checked for it
     # together, and each other one for its own target, with the packages it
     # reaches. A package with no target of its own that `zane` could choose
     # is left out, with a note.
-    private def library_builds : Array({Array(String), String?})
-      return [] of {Array(String), String?} if layout.libs.empty?
+    private def library_builds : Array({String, Array(String), String?})
+      return [] of {String, Array(String), String?} if layout.libs.empty?
       flags = library_build
       builds = Supported.builds(flags, nil, compiler) if Supported.asked?(flags)
-      return [{flags, nil.as(String?)}] unless builds
+      return [{LIBRARIES, flags, nil.as(String?)}] unless builds
       own = builds.select { |b| own?(b.packages.first) }
       here, elsewhere = own.partition { |b| b.supported && b.target.nil? }
-      checks = [] of {Array(String), String?}
-      checks << {with_packages(flags, here.flat_map(&.packages)), nil} unless here.empty?
+      checks = [] of {String, Array(String), String?}
+      checks << {LIBRARIES, with_packages(flags, here.flat_map(&.packages)), nil} unless here.empty?
       elsewhere.each do |b|
         if b.supported
-          checks << {with_packages(flags, b.packages), b.target}
+          checks << {"lib/#{b.packages.first} for #{b.target}", with_packages(flags, b.packages), b.target}
         else
           @error.puts "zane: note: `#{b.packages.first}` does not run on this machine, so it is not checked"
         end
       end
       checks
+    end
+
+    # The flags of the library packages that run on *target*, or nil when none does.
+    private def library_build_on(target : String) : Array(String)?
+      return if layout.libs.empty?
+      flags = library_build
+      builds = Supported.builds(flags, target, compiler) if Supported.asked?(flags)
+      return flags unless builds
+      kept = builds.select { |b| b.supported && own?(b.packages.first) }
+      with_packages(flags, kept.flat_map(&.packages)) unless kept.empty?
     end
 
     # Whether the package *id* belongs to the project, not to a dependency.
@@ -304,20 +314,15 @@ module Zane::Commands
     # The same builds with every package each may import, reached or not, and
     # the target of each, the host when nil.
     private def checked_flags : Array({String, Array(String), String?})
-      builds = [] of {String, Array(String), String?}
-      here, elsewhere = library_builds.partition(&.[1].nil?)
-      here.each { |flags, _| builds << {LIBRARIES, flags, nil} }
+      here, elsewhere = library_builds.partition(&.[2].nil?)
+      builds = here
       layout.programs.each do |p|
         flags = program_build(p)
         builds << {"bin/#{p.name}/", flags, built_for(flags, nil)[0]}
       end
       layout.tests.each { |t| builds << {"test/#{t.label}/", test_build(t), nil} }
       # Last, since this machine may lack the tools of another target.
-      elsewhere.each do |flags, target|
-        own = Reached.packages(flags).find { |id| own?(id) }
-        builds << {"lib/#{own} for #{target}", flags, target}
-      end
-      builds
+      builds + elsewhere
     end
 
     # A build's *flags* with only the packages it reaches (spec ffi.md §2.4).
