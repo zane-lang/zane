@@ -8,9 +8,9 @@ require "./sha256"
 require "./target"
 
 module Zane
-  # The prebuilt C archives that packages' `c.coda` files name by URL (spec
+  # The prebuilt C archives that packages' `package.coda` files name by URL (spec
   # ffi.md §2.4), each kept as `~/.zane/archives/<sha256>` and shared by every
-  # project. The compiler reads `c.coda` and matches a row's target pattern,
+  # project. The compiler reads `package.coda` and matches a row's target pattern,
   # so it lists the archives a build needs; `zane` downloads them and passes
   # the compiler their directory (docs/design/cli.md §3.1, §5).
   #
@@ -18,7 +18,7 @@ module Zane
   # each target.
   class CArchives
     # What a row that names an archive by URL always holds. A package whose
-    # `c.coda` lacks it is never listed, so a project without such a row runs
+    # `package.coda` lacks it is never listed, so a project without such a row runs
     # no extra compiler and builds with a compiler that has no `--archives`.
     MARK = "#sha256="
 
@@ -34,7 +34,7 @@ module Zane
     # cache to the compiler, or none when no package names an archive by URL.
     # The block gives the project's compiler, and is called only when one does.
     #
-    # When the compiler cannot read a `c.coda`, the build that follows
+    # When the compiler cannot read a `package.coda`, the build that follows
     # reports the error, unless *strict*, for a command that runs no build.
     def flags(flags : Array(String), target : String, strict : Bool = false, & : -> Compiler) : Array(String)
       packages = packages(flags)
@@ -54,7 +54,7 @@ module Zane
     end
 
     # What `flags` returns, when an earlier command listed the archives of
-    # every package of *flags* that names one, as its `c.coda` stands, and the
+    # every package of *flags* that names one, as its `package.coda` stands, and the
     # cache holds them all; nil otherwise. No compiler runs.
     def ready(flags : Array(String), target : String, compiler : Compiler) : Array(String)?
       packages = packages(flags)
@@ -69,7 +69,7 @@ module Zane
     end
 
     private def question(dir : String, compiler : Compiler) : String
-      Answers.question(compiler, File.read(Path[dir] / "c.coda"))
+      Answers.question(compiler, File.read(Path[dir] / "package.coda"))
     end
 
     private def keep(packages : Hash(String, String), target : String, compiler : Compiler, asked : Hash(String, String),
@@ -95,20 +95,20 @@ module Zane
       end
     end
 
-    # The directory of each package of *flags* whose `c.coda` names an
+    # The directory of each package of *flags* whose `package.coda` names an
     # archive by URL, by the name `--package` gives the package.
     private def packages(flags : Array(String)) : Hash(String, String)
       found = {} of String => String
       Compiler.values(flags, "--package").each do |value|
         id, _, dir = value.partition('=')
-        settings = Path[dir] / "c.coda"
+        settings = Path[dir] / "package.coda"
         found[id] = dir if File.file?(settings) && File.read(settings).includes?(MARK)
       end
       found
     end
 
     # The SHA-256, the URL and the package of each archive *packages* need for
-    # *target*, or nil when the compiler cannot read a `c.coda`.
+    # *target*, or nil when the compiler cannot read a `package.coda`.
     private def list(packages : Hash(String, String), target : String, compiler : Compiler,
                      strict : Bool) : Array({String, String, String})?
       file = File.tempname("zane-archives", ".txt")
@@ -156,7 +156,7 @@ module Zane
     end
 
     private def settings(dir : String) : String
-      (Path[dir] / "c.coda").to_s
+      (Path[dir] / "package.coda").to_s
     end
   end
 end

@@ -481,14 +481,16 @@ module Zane::Commands
       program, plugin, library = Set(String).new, Set(String).new, Set(String).new
       # What the programs that `run` can build reach.
       runnable = Set(String).new
-      builds = checked_flags.map do |what, flags|
+      builds = checked_flags.map do |what, flags, own|
         narrow(flags).tap do |narrowed|
           status = check_unlisted(what, narrowed)
           return status unless status == 0
-          reached = what == LIBRARIES ? library : plugins.includes?(what) ? plugin : program
+          # Only `zane build` builds for another target than the host unasked,
+          # so such a build needs no objects either.
+          reached = what == LIBRARIES ? library : own || plugins.includes?(what) ? plugin : program
           reached.concat(Reached.packages(narrowed))
           runnable.concat(Reached.packages(narrowed)) if what.starts_with?("bin/") && !plugins.includes?(what)
-        end
+        end.try { |narrowed| {narrowed, own} }
       end
       program.concat(library - plugin)
       packages = program | plugin
@@ -498,7 +500,13 @@ module Zane::Commands
         else
           objects_for(target, runnable)
         end
-        builds.each { |flags| @archives.flags(flags, target, strict: true) { compiler } }
+        builds.each do |flags, own|
+          @archives.flags(flags, @targets.empty? ? own || target : target, strict: true) { compiler }
+        end
+        # A library package that does not run on this machine is in no build above.
+        unless @targets.empty?
+          library_build_on(target).try { |flags| @archives.flags(narrow(flags), target, strict: true) { compiler } }
+        end
         count = test_graph.linked.count { |p| p.layout.libs.any? { |l| packages.includes?(p.id(l)) } }
         @output.puts "Fetched #{count} #{count == 1 ? "package" : "packages"} for #{target}."
       end

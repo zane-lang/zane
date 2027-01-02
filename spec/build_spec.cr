@@ -493,6 +493,76 @@ describe Zane::Commands do
     end
   end
 
+  it "builds a package for the one target it runs on, and names a library as its packages do" do
+    files = {
+      "lib/page/page.zn"        => "package page;\n",
+      "lib/page/package.coda"   => "targets [\n    wasm\n]\n",
+      "lib/format/format.zn"    => "package format;\n",
+      "lib/format/package.coda" => "package [\n    setting value target\n    extension fmt *\n]\n",
+      "bin/web/web.zn"          => "package web;\n\nimport page;\n",
+      "bin/synth/synth.zn"      => "package synth;\n\nimport format;\n",
+    }
+    with_project(files) do |root, log|
+      ENV["FAKE_ROOT_KIND"] = "1"
+      ENV["FAKE_REACHED"] = "1"
+      runs = -> { logged(log).reject(&.starts_with?(/--(reached|compile-commands)/)) }
+      zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
+      synth, web = runs.call
+      synth.should start_with "--library #{root / "out" / "host" / "synth.fmt"} --optimize "
+      web.should start_with "--library #{root / "out" / "wasm" / "web.wasm"} --target wasm --optimize "
+      # The compiler refuses a target given that the packages do not run on.
+      zane(Zane::Commands::Build, ["web", "--target", "riscv64-linux-gnu"], root)[0].should eq 0
+      runs.call.last.should contain "--target riscv64-linux-gnu"
+
+      File.delete(log)
+      zane(Zane::Commands::Check, [] of String, root)[0].should eq 0
+      format, synth, web, page = runs.call
+      format.should contain "--package format="
+      format.should_not contain "--package page="
+      synth.should_not contain "--target"
+      web.should start_with "--check --target wasm --root "
+      page.should start_with "--check --target wasm --no-root --package page="
+
+      builds = JSON.parse(zane(Zane::Commands::Builds, [] of String, root)[1])["builds"].as_a
+      builds.map(&.["label"].as_s).should eq ["the library packages", "bin/synth/", "bin/web/", "lib/page for wasm"]
+      flags = builds.map(&.["flags"].as_a.map(&.as_s).join(" "))
+      flags[1].should_not contain "page="
+      flags[2].should start_with "--target wasm --root "
+      flags[2].should contain "format="
+
+      _, output, _ = zane(Zane::Commands::Inspect, ["cgt", "web"], root)
+      runs.call.last.should start_with "--cgt --target wasm "
+    end
+  end
+
+  it "names the check of each library package for another target after the package it starts from" do
+    wasm = "targets [\n    wasm\n]\n"
+    files = {
+      "lib/base/base.zn"      => "package base;\n",
+      "lib/base/package.coda" => wasm,
+      "lib/page/page.zn"      => "package page;\n\nimport base;\n",
+      "lib/page/package.coda" => wasm,
+    }
+    with_project(files) do |root, _|
+      ENV["FAKE_REACHED"] = "1"
+      builds = JSON.parse(zane(Zane::Commands::Builds, [] of String, root)[1])["builds"].as_a
+      builds.map(&.["label"].as_s).should eq ["lib/base for wasm", "lib/page for wasm"]
+    end
+  end
+
+  it "leaves a library package that runs on other systems alone out of a check, and says so" do
+    files = {
+      "lib/geo/geo.zn"         => "package geo;\n",
+      "lib/other/other.zn"     => "package other;\n",
+      "lib/other/package.coda" => "targets [\n    *-plan9-*\n]\n",
+    }
+    with_project(files) do |root, log|
+      status, _, error = zane(Zane::Commands::Check, [] of String, root)
+      {status, error}.should eq({0, "zane: note: `other` does not run on this machine, so it is not checked\n"})
+      logged(log).join.should_not contain "other"
+    end
+  end
+
   it "builds every package of bin/ as a program with a compiler that has no --root-kind" do
     with_project({"bin/plug/plug.zn" => "package plug;\n"}) do |root, log|
       zane(Zane::Commands::Build, [] of String, root)[0].should eq 0

@@ -160,6 +160,18 @@ describe Zane::Commands::Pack do
     end
   end
 
+  it "leaves out the packages that do not run on the target, and refuses when none does" do
+    with_library do |root, log|
+      commit(root, {"lib/page/page.zn" => "package page;\n", "lib/page/package.coda" => "targets [\n    wasm\n]\n"})
+      status, _, error = pack(root)
+      status.should eq 0
+      error.should contain "left out `page`, which does not run on #{host}"
+      File.read(log).should_not contain "--package page="
+      {"shapes", "shapes/round", "_internal"}.each { |dir| commit(root, {"lib/#{dir}/package.coda" => "targets [\n    wasm\n]\n"}) }
+      expect_raises(Zane::UserError, /^no library package of .* runs on #{host}$/) { pack(root) }
+    end
+  end
+
   it "packs every file the compiler wrote, one with a long name and an empty one too, and equal files into equal bytes" do
     dir = Path[File.join(Dir.tempdir, "zane-spec-pack-#{Random::Secure.hex(6)}")]
     begin

@@ -90,11 +90,26 @@ module Zane::Commands
       Compiler.new(path.to_s)
     end
 
+    # *flags*, the build of the library packages, without those that do not run
+    # on the archive's target, which are noted.
+    private def packed(flags : Array(String)) : Array(String)
+      return flags unless Supported.asked?(flags)
+      builds = Supported.builds(flags, @target, compiler)
+      return flags unless builds
+      own = builds.select { |b| own?(b.packages.first) }
+      kept, left = own.partition(&.supported)
+      raise UserError.new("no library package of #{workspace.title} runs on #{@target}") if kept.empty?
+      return flags if left.empty?
+      @error.puts "zane: note: left out #{left.map { |b| "`#{b.packages.first}`" }.join(", ")}, which " \
+                  "#{left.size == 1 ? "does" : "do"} not run on #{@target}"
+      with_packages(flags, kept.flat_map(&.packages))
+    end
+
     # Compiles the project's library packages into *dir*`/build`, and returns
     # the compiler's exit status. Without a stamp, the names they define begin
     # with the `!` placeholder (spec dependencies.md §6.1).
     private def compile(dir : Path) : Int32
-      flags = narrow(library_build)
+      flags = narrow(packed(library_build))
       status = check_unlisted(LIBRARIES, flags)
       return status unless status == 0
       Home.make(dir / "build")
