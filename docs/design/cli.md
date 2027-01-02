@@ -179,7 +179,7 @@ warning the compiler gives once, at the first build that gives it; `build` and
 Each check is for the target that `zane build` builds for (§2.3). The build of
 the library packages holds those that run on this machine. A library package that runs
 on exactly one other target by name has a check of its own, labelled
-`lib/page for wasm`, which runs after all others because it needs a C compiler
+`lib/page for wasm32`, which runs after all others because it needs a C compiler
 for that target. `zane` notes a library package that runs on neither and leaves
 it out.
 
@@ -221,12 +221,12 @@ from before `--root-kind` (§5), `zane` builds a plugin package as a program,
 and that build fails for the missing `main`. The build is optimized. `T`
 is a target triple, spelled as `zig cc` reads it, such as `x86_64-windows-gnu`
 ([compiler `platforms.md`](https://github.com/zane-lang/compiler/blob/main/docs/design/platforms.md)),
-or `wasm` for WebAssembly. It defaults to the host, which `zane` names the same
+or `wasm32` for a WebAssembly app. It defaults to the host, which `zane` names the same
 way: `x86_64-linux-gnu`, `aarch64-macos` or `x86_64-windows-gnu`. When a package
 that the build reaches does not run on the host, the default is the one target
 that those packages allow instead
 ([`packages.md` §2.7](https://github.com/zane-lang/spec/blob/main/spec/packages.md#27-a-package-may-list-the-targets-it-runs-on)),
-so a Cambrian app goes to `out/wasm/<name>.wasm`. A
+so a Cambrian app goes to `out/wasm32/<name>.wasm`. A
 project with no package in `bin/` is refused: its library packages are checked
 with `check` and packed for a release with `pack`.
 
