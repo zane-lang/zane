@@ -23,7 +23,7 @@ module Zane
     # The extension of a dynamic library for *target*.
     def self.library_extension(target : String) : String
       return ".dll" if windows?(target)
-      return ".wasm" if target.starts_with?("wasm")
+      return ".wasm" if target == "wasm32"
       %w(macos darwin apple).any? { |system| target.includes?(system) } ? ".dylib" : ".so"
     end
   end

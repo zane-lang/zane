@@ -630,7 +630,7 @@ module Zane::Commands
     end
 
     private def options(p : OptionParser) : Nil
-      p.on("--target TRIPLE", "The target to build for, such as wasm or x86_64-windows-gnu, instead of the host or the one target the packages run on") { |v| @target = v }
+      p.on("--target TRIPLE", "The target to build for, such as wasm32 or x86_64-windows-gnu, instead of the host or the one target the packages run on") { |v| @target = v }
       p.on("-o OUT", "Where to write the program, instead of out/<target>/<name>") { |v| @path = Path[v].expand }
       build_argument_option(p)
     end

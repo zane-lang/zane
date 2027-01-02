@@ -496,7 +496,7 @@ describe Zane::Commands do
   it "builds a package for the one target it runs on, and names a library as its packages do" do
     files = {
       "lib/page/page.zn"        => "package page;\n",
-      "lib/page/package.coda"   => "targets [\n    wasm\n]\n",
+      "lib/page/package.coda"   => "targets [\n    wasm32\n]\n",
       "lib/format/format.zn"    => "package format;\n",
       "lib/format/package.coda" => "package [\n    setting value target\n    extension fmt *\n]\n",
       "bin/web/web.zn"          => "package web;\n\nimport page;\n",
@@ -509,7 +509,7 @@ describe Zane::Commands do
       zane(Zane::Commands::Build, [] of String, root)[0].should eq 0
       synth, web = runs.call
       synth.should start_with "--library #{root / "out" / "host" / "synth.fmt"} --optimize "
-      web.should start_with "--library #{root / "out" / "wasm" / "web.wasm"} --target wasm --optimize "
+      web.should start_with "--library #{root / "out" / "wasm32" / "web.wasm"} --target wasm32 --optimize "
       # The compiler refuses a target given that the packages do not run on.
       zane(Zane::Commands::Build, ["web", "--target", "riscv64-linux-gnu"], root)[0].should eq 0
       runs.call.last.should contain "--target riscv64-linux-gnu"
@@ -520,23 +520,23 @@ describe Zane::Commands do
       format.should contain "--package format="
       format.should_not contain "--package page="
       synth.should_not contain "--target"
-      web.should start_with "--check --target wasm --root "
-      page.should start_with "--check --target wasm --no-root --package page="
+      web.should start_with "--check --target wasm32 --root "
+      page.should start_with "--check --target wasm32 --no-root --package page="
 
       builds = JSON.parse(zane(Zane::Commands::Builds, [] of String, root)[1])["builds"].as_a
-      builds.map(&.["label"].as_s).should eq ["the library packages", "bin/synth/", "bin/web/", "lib/page for wasm"]
+      builds.map(&.["label"].as_s).should eq ["the library packages", "bin/synth/", "bin/web/", "lib/page for wasm32"]
       flags = builds.map(&.["flags"].as_a.map(&.as_s).join(" "))
       flags[1].should_not contain "page="
-      flags[2].should start_with "--target wasm --root "
+      flags[2].should start_with "--target wasm32 --root "
       flags[2].should contain "format="
 
       _, output, _ = zane(Zane::Commands::Inspect, ["cgt", "web"], root)
-      runs.call.last.should start_with "--cgt --target wasm "
+      runs.call.last.should start_with "--cgt --target wasm32 "
     end
   end
 
   it "names the check of each library package for another target after the package it starts from" do
-    wasm = "targets [\n    wasm\n]\n"
+    wasm = "targets [\n    wasm32\n]\n"
     files = {
       "lib/base/base.zn"      => "package base;\n",
       "lib/base/package.coda" => wasm,
@@ -546,7 +546,7 @@ describe Zane::Commands do
     with_project(files) do |root, _|
       ENV["FAKE_REACHED"] = "1"
       builds = JSON.parse(zane(Zane::Commands::Builds, [] of String, root)[1])["builds"].as_a
-      builds.map(&.["label"].as_s).should eq ["lib/base for wasm", "lib/page for wasm"]
+      builds.map(&.["label"].as_s).should eq ["lib/base for wasm32", "lib/page for wasm32"]
     end
   end
 

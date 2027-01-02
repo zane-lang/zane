@@ -162,12 +162,12 @@ describe Zane::Commands::Pack do
 
   it "leaves out the packages that do not run on the target, and refuses when none does" do
     with_library do |root, log|
-      commit(root, {"lib/page/page.zn" => "package page;\n", "lib/page/package.coda" => "targets [\n    wasm\n]\n"})
+      commit(root, {"lib/page/page.zn" => "package page;\n", "lib/page/package.coda" => "targets [\n    wasm32\n]\n"})
       status, _, error = pack(root)
       status.should eq 0
       error.should contain "left out `page`, which does not run on #{host}"
       File.read(log).should_not contain "--package page="
-      {"shapes", "shapes/round", "_internal"}.each { |dir| commit(root, {"lib/#{dir}/package.coda" => "targets [\n    wasm\n]\n"}) }
+      {"shapes", "shapes/round", "_internal"}.each { |dir| commit(root, {"lib/#{dir}/package.coda" => "targets [\n    wasm32\n]\n"}) }
       expect_raises(Zane::UserError, /^no library package of .* runs on #{host}$/) { pack(root) }
     end
   end
